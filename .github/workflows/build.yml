@@ -1,0 +1,75 @@
+name: Derleme
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  derle:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Depoyu al
+        uses: actions/checkout@v4
+
+      - name: JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+
+      - name: ffmpeg indir
+        run: |
+          mkdir -p app/src/main/assets/bin
+          curl -fL -o /tmp/ffmpeg.zip \
+            https://github.com/ffbinaries/ffbinaries-prebuilt/releases/download/v4.4.1/ffmpeg-4.4.1-android-arm64.zip || echo "ffmpeg indirilemedi"
+          if [ -f /tmp/ffmpeg.zip ]; then
+            unzip -o /tmp/ffmpeg.zip -d app/src/main/assets/bin/
+            chmod +x app/src/main/assets/bin/ffmpeg || true
+          fi
+
+      - name: Derle
+        id: derle
+        run: |
+          set -o pipefail
+          gradle assembleRelease --no-daemon --stacktrace 2>&1 | tee build.log
+
+      - name: APK yukle
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: vdp-apk
+          path: app/build/outputs/apk/release/*.apk
+
+      - name: Surum olustur
+        if: success()
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v0.1.${{ github.run_number }}
+          name: v0.1.${{ github.run_number }}
+          files: app/build/outputs/apk/release/*.apk
+
+      - name: Hatayi logs dalina yaz
+        if: failure()
+        run: |
+          set -e
+          if git fetch origin logs; then
+            git checkout -B logs origin/logs
+          else
+            git checkout --orphan logs
+            git rm -r --cached . -q || true
+          fi
+          tail -n 300 build.log > last-error.txt || echo "log yok" > last-error.txt
+          git config user.name "vdp-bot"
+          git config user.email "bot@vdp.local"
+          git add last-error.txt
+          git commit -m "Derleme hatasi" || true
+          git push origin HEAD:logs
