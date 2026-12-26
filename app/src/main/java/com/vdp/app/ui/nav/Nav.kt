@@ -13,14 +13,15 @@ import androidx.navigation.navArgument
 import com.vdp.app.data.model.Platform
 import com.vdp.app.ui.components.AltGezinme
 import com.vdp.app.ui.components.PlatformSeridi
+import com.vdp.app.ui.screens.AyarlarEkrani
 import com.vdp.app.ui.screens.DetayEkrani
+import com.vdp.app.ui.screens.HatalarEkrani
 import com.vdp.app.ui.screens.IndirilenlerEkrani
 import com.vdp.app.ui.screens.IndirmeMenusuEkrani
 import com.vdp.app.ui.screens.KuyrukEkrani
 import com.vdp.app.ui.screens.OynaticiEkrani
 import com.vdp.app.ui.screens.PlatformAnaEkrani
-import com.vdp.app.ui.screens.AyarlarEkrani
-import com.vdp.app.ui.screens.HatalarEkrani
+import com.vdp.app.ui.screens.prime.PrimeAnaEkrani
 
 // Uygulamanın kök yerleşimi
 @Composable
@@ -38,10 +39,16 @@ fun VdpRoot(platform: Platform, onPlatformSec: (Platform) -> Unit) {
             modifier = Modifier.padding(dolgu)
         ) {
             composable("ana") {
-                PlatformAnaEkrani(
-                    platform = platform,
-                    onBaslikSec = { kimlik -> nav.navigate("detay/$kimlik") }
-                )
+                if (platform == Platform.PRIME) {
+                    PrimeAnaEkrani(
+                        onBaslikSec = { kimlik -> nav.navigate("detay/$kimlik") }
+                    )
+                } else {
+                    PlatformAnaEkrani(
+                        platform = platform,
+                        onBaslikSec = { kimlik -> nav.navigate("detay/$kimlik") }
+                    )
+                }
             }
             composable(
                 route = "detay/{kimlik}",
