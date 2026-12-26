@@ -38,6 +38,8 @@ e: file:///home/runner/work/VDP/VDP/app/src/main/java/com/vdp/app/data/prime/Pri
 e: file:///home/runner/work/VDP/VDP/app/src/main/java/com/vdp/app/ui/screens/prime/CevrimdisiOynatEkrani.kt:92:14 None of the following candidates is applicable:
 e: file:///home/runner/work/VDP/VDP/app/src/main/java/com/vdp/app/ui/screens/prime/CevrimdisiOynatEkrani.kt:93:14 Unresolved reference 'setMimeType'.
 ---
+> Task :app:parseReleaseLocalResources FROM-CACHE
+> Task :app:createReleaseCompatibleScreenManifests
 > Task :app:extractDeepLinksRelease FROM-CACHE
 > Task :app:processReleaseMainManifest FROM-CACHE
 > Task :app:processReleaseManifest FROM-CACHE
@@ -52,15 +54,15 @@ e: file:///home/runner/work/VDP/VDP/app/src/main/java/com/vdp/app/ui/screens/pri
 > Task :app:mergeReleaseStartupProfile
 > Task :app:mergeReleaseArtProfile
 > Task :app:mergeReleaseShaders
-> Task :app:compileReleaseShaders NO-SOURCE
-> Task :app:generateReleaseAssets UP-TO-DATE
 
 > Task :app:stripReleaseDebugSymbols
 Unable to strip the following libraries, packaging them as they are: libandroidx.graphics.path.so, libchaquopy_java.so, libcrypto_chaquopy.so, libcrypto_python.so, libpython3.11.so, libsqlite3_chaquopy.so, libsqlite3_python.so, libssl_chaquopy.so, libssl_python.so.
 
-> Task :app:generateReleasePythonMiscAssets
+> Task :app:compileReleaseShaders NO-SOURCE
 > Task :app:extractReleaseNativeSymbolTables FROM-CACHE
 > Task :app:mergeReleaseNativeDebugMetadata NO-SOURCE
+> Task :app:generateReleaseAssets UP-TO-DATE
+> Task :app:generateReleasePythonMiscAssets
 > Task :app:generateReleasePythonRequirementsAssets
 > Task :app:generateReleasePythonSourceAssets
 > Task :app:generateReleasePythonBuildAssets
@@ -75,7 +77,7 @@ Unable to strip the following libraries, packaging them as they are: libandroidx
 > Task :app:writeReleaseSigningConfigVersions
 > Task :app:kspReleaseKotlin
 
-> Task :app:compileReleaseKotlin
+> Task :app:compileReleaseKotlin FAILED
 e: file:///home/runner/work/VDP/VDP/app/src/main/java/com/vdp/app/data/prime/PrimeIndirme.kt:25:44 Unresolved reference 'NoOpScheduler'.
 e: file:///home/runner/work/VDP/VDP/app/src/main/java/com/vdp/app/data/prime/PrimeIndirme.kt:76:23 Unresolved reference 'Factory'.
 e: file:///home/runner/work/VDP/VDP/app/src/main/java/com/vdp/app/data/prime/PrimeIndirme.kt:80:17 Unresolved reference 'NoOpScheduler'.
@@ -119,9 +121,7 @@ e: file:///home/runner/work/VDP/VDP/app/src/main/java/com/vdp/app/ui/screens/pri
 fun setUri(p0: String?): MediaItem.Builder
 fun setUri(p0: Uri?): MediaItem.Builder
 e: file:///home/runner/work/VDP/VDP/app/src/main/java/com/vdp/app/ui/screens/prime/CevrimdisiOynatEkrani.kt:93:14 Unresolved reference 'setMimeType'.
-
-> Task :app:compileReleaseKotlin FAILED
-gradle/actions: Writing build results to /home/runner/work/_temp/.gradle-actions/build-results/derle-1798317976539.json
+gradle/actions: Writing build results to /home/runner/work/_temp/.gradle-actions/build-results/derle-1798318006191.json
 
 FAILURE: Build failed with an exception.
 
@@ -336,5 +336,5 @@ You can use '--warning-mode all' to show the individual deprecation warnings and
 
 For more on this, please refer to https://docs.gradle.org/8.9/userguide/command_line_interface.html#sec:command_line_warnings in the Gradle documentation.
 
-BUILD FAILED in 45s
+BUILD FAILED in 31s
 44 actionable tasks: 30 executed, 14 from cache
