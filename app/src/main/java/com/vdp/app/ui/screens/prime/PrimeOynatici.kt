@@ -25,12 +25,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
-import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
@@ -45,6 +44,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -65,12 +65,13 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.PlayerView
 import com.vdp.app.data.model.Platform
+import com.vdp.app.data.prime.PrimeIndirmeYoneticisi
 import com.vdp.app.data.prime.PrimeKaynak
 import com.vdp.app.data.prime.PrimeRepository
 import com.vdp.app.data.prime.PrimeSession
 import com.vdp.app.data.prime.PrimeSonuc
 import com.vdp.app.ui.theme.Aralik
-import java.util.UUID
+import kotlinx.coroutines.launch
 
 // Prime'ın kendi oynatıcısı; kaynak çözülemezse yedek yol olarak kullanılır
 class PrimeOynatici {
@@ -118,10 +119,13 @@ private enum class SecenekTuru { Ses, Altyazi, Kalite }
 @Composable
 fun PrimeOynaticiEkrani(kimlik: String, baslik: String, onKapat: () -> Unit) {
     val context = LocalContext.current
+    val kapsam = rememberCoroutineScope()
+
     var mod by remember { mutableStateOf(Mod.Hazirlaniyor) }
     var mesaj by remember { mutableStateOf("") }
     var kaynak by remember { mutableStateOf<PrimeKaynak?>(null) }
     var deneme by remember { mutableStateOf(0) }
+    var indirmeMesaji by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(kimlik, deneme) {
         mod = Mod.Hazirlaniyor
@@ -167,9 +171,31 @@ fun PrimeOynaticiEkrani(kimlik: String, baslik: String, onKapat: () -> Unit) {
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f)
             )
+            IconButton(onClick = {
+                indirmeMesaji = "Kuyruğa ekleniyor"
+                kapsam.launch {
+                    val sonuc = PrimeIndirmeYoneticisi.ekle(context, kimlik, baslik, null, false)
+                    indirmeMesaji = when (sonuc) {
+                        is PrimeSonuc.Basarili -> "Kuyruğa eklendi"
+                        is PrimeSonuc.Hata -> sonuc.mesaj
+                        PrimeSonuc.OturumBitti -> "Oturum doğrulanamadı"
+                    }
+                }
+            }) {
+                Icon(Icons.Filled.Download, contentDescription = "İndir", tint = Color.White)
+            }
             IconButton(onClick = { deneme++ }) {
                 Icon(Icons.Filled.Refresh, contentDescription = "Yeniden dene", tint = Color.White)
             }
+        }
+
+        indirmeMesaji?.let { metin ->
+            Text(
+                metin,
+                style = MaterialTheme.typography.labelSmall,
+                color = Color.Gray,
+                modifier = Modifier.padding(horizontal = Aralik.l)
+            )
         }
 
         Box(modifier = Modifier.fillMaxSize()) {
@@ -365,9 +391,7 @@ private fun SecenekPenceresi(oynatici: ExoPlayer, tur: SecenekTuru, onKapat: () 
             SecenekTuru.Kalite -> bicim.height.takeIf { it > 0 }?.let { "${it}p" }
                 ?: (bicim.label ?: "Parça ${sira + 1}")
 
-            else -> bicim.label
-                ?: bicim.language
-                ?: "Parça ${sira + 1}"
+            else -> bicim.label ?: bicim.language ?: "Parça ${sira + 1}"
         }
         satirlar.add(etiket to { uygula(oynatici, tur, grup, false); onKapat() })
     }
@@ -390,10 +414,7 @@ private fun SecenekPenceresi(oynatici: ExoPlayer, tur: SecenekTuru, onKapat: () 
                     .verticalScroll(rememberScrollState())
             ) {
                 satirlar.forEach { (etiket, islem) ->
-                    TextButton(
-                        onClick = islem,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
+                    TextButton(onClick = islem, modifier = Modifier.fillMaxWidth()) {
                         Text(etiket, modifier = Modifier.fillMaxWidth())
                     }
                 }
