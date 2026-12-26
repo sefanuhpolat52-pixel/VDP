@@ -21,6 +21,9 @@ import com.vdp.app.ui.screens.IndirmeMenusuEkrani
 import com.vdp.app.ui.screens.KuyrukEkrani
 import com.vdp.app.ui.screens.OynaticiEkrani
 import com.vdp.app.ui.screens.PlatformAnaEkrani
+import com.vdp.app.ui.screens.TanilamaEkrani
+import com.vdp.app.ui.screens.prime.CevrimdisiOynatEkrani
+import com.vdp.app.ui.screens.prime.PrimeIndirmeMenusuEkrani
 import com.vdp.app.ui.screens.prime.PrimeAnaEkrani
 
 // Uygulamanın kök yerleşimi
@@ -41,7 +44,9 @@ fun VdpRoot(platform: Platform, onPlatformSec: (Platform) -> Unit) {
             composable("ana") {
                 if (platform == Platform.PRIME) {
                     PrimeAnaEkrani(
-                        onBaslikSec = { kimlik -> nav.navigate("detay/$kimlik") }
+                        onBaslikSec = { kimlik -> nav.navigate("detay/$kimlik") },
+                        onIndir = { kimlik, ad -> nav.navigate("pindir/$kimlik/${android.net.Uri.encode(ad)}") },
+                        onTani = { nav.navigate("tanilama") }
                     )
                 } else {
                     PlatformAnaEkrani(
@@ -71,13 +76,36 @@ fun VdpRoot(platform: Platform, onPlatformSec: (Platform) -> Unit) {
                 )
             }
             composable("indirilenler") {
-                IndirilenlerEkrani(onOynat = { kimlik -> nav.navigate("oynatici/$kimlik") })
+                IndirilenlerEkrani(onOynat = { kimlik -> nav.navigate("cevrimdisi/$kimlik") })
             }
             composable("kuyruk") { KuyrukEkrani() }
             composable("ayarlar") {
                 AyarlarEkrani(onHatalar = { nav.navigate("hatalar") })
             }
             composable("hatalar") { HatalarEkrani(onGeri = { nav.popBackStack() }) }
+            composable("tanilama") { TanilamaEkrani(onGeri = { nav.popBackStack() }) }
+            composable(
+                route = "pindir/{kimlik}/{ad}",
+                arguments = listOf(
+                    navArgument("kimlik") { type = NavType.StringType },
+                    navArgument("ad") { type = NavType.StringType }
+                )
+            ) { giris ->
+                PrimeIndirmeMenusuEkrani(
+                    kimlik = giris.arguments?.getString("kimlik") ?: "",
+                    baslik = giris.arguments?.getString("ad") ?: "",
+                    onGeri = { nav.popBackStack() }
+                )
+            }
+            composable(
+                route = "cevrimdisi/{kimlik}",
+                arguments = listOf(navArgument("kimlik") { type = NavType.StringType })
+            ) { giris ->
+                CevrimdisiOynatEkrani(
+                    kimlik = giris.arguments?.getString("kimlik") ?: "",
+                    onKapat = { nav.popBackStack() }
+                )
+            }
             composable(
                 route = "oynatici/{kimlik}",
                 arguments = listOf(navArgument("kimlik") { type = NavType.StringType })
