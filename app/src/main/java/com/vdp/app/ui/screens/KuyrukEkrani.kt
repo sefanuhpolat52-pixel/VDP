@@ -93,7 +93,7 @@ fun KuyrukEkrani() {
                     }
                     Spacer(Modifier.height(Aralik.s))
                     LinearProgressIndicator(
-                        progress = { (oge.ilerleme.coerceIn(0, 100)) / 100f },
+                        progress = { oge.ilerleme.coerceIn(0, 100) / 100f },
                         modifier = Modifier.fillMaxWidth()
                     )
                 }
