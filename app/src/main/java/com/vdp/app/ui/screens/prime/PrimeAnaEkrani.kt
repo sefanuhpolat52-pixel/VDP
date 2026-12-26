@@ -6,7 +6,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -48,6 +47,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import coil.compose.AsyncImage
 import com.vdp.app.data.model.Platform
 import com.vdp.app.data.prime.PrimeBaslik
+import com.vdp.app.data.prime.PrimeGirisWeb
 import com.vdp.app.data.prime.PrimeRaf
 import com.vdp.app.ui.theme.Aralik
 import com.vdp.app.ui.theme.Vdp
@@ -71,7 +71,11 @@ fun PrimeAnaEkrani(onBaslikSec: (String) -> Unit, vm: PrimeViewModel = viewModel
     ) {
         when (val anlik = durum) {
 
-            PrimeDurum.Giris -> PrimeGirisEkrani(onBasarili = { vm.girisBitti() })
+            is PrimeDurum.Giris -> PrimeGirisEkrani(
+                mesaj = anlik.mesaj,
+                onGiris = { vm.girisDogrula() },
+                onSifirla = { vm.cikis() }
+            )
 
             PrimeDurum.Yukleniyor -> Column(
                 modifier = Modifier.fillMaxSize(),
@@ -87,35 +91,21 @@ fun PrimeAnaEkrani(onBaslikSec: (String) -> Unit, vm: PrimeViewModel = viewModel
                 )
             }
 
-            is PrimeDurum.Hata -> {
-                if (anlik.oturumBitti) {
-                    Column(modifier = Modifier.fillMaxSize()) {
-                        Text(
-                            "Oturum süresi doldu, yeniden giriş yap.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = Vdp.Soluk,
-                            modifier = Modifier.padding(Aralik.m)
-                        )
-                        PrimeGirisEkrani(onBasarili = { vm.girisBitti() })
-                    }
-                } else {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(Aralik.xl),
-                        verticalArrangement = Arrangement.Center,
-                        horizontalAlignment = Alignment.CenterHorizontally
-                    ) {
-                        Text(
-                            anlik.mesaj,
-                            style = MaterialTheme.typography.titleSmall,
-                            color = Vdp.Metin
-                        )
-                        Spacer(Modifier.height(Aralik.m))
-                        TextButton(onClick = { vm.baslat(true) }) {
-                            Text("Yeniden dene", color = Platform.PRIME.renk)
-                        }
-                    }
+            is PrimeDurum.Hata -> Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(Aralik.xl),
+                verticalArrangement = Arrangement.Center,
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Text(
+                    anlik.mesaj,
+                    style = MaterialTheme.typography.titleSmall,
+                    color = Vdp.Metin
+                )
+                Spacer(Modifier.height(Aralik.m))
+                TextButton(onClick = { vm.baslat(true) }) {
+                    Text("Yeniden dene", color = Platform.PRIME.renk)
                 }
             }
 
