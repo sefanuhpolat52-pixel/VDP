@@ -5,25 +5,25 @@ import android.content.Context
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
+import android.util.Base64
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.TrackSelectionOverride
+import androidx.media3.database.StandaloneDatabaseProvider
 import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.datasource.cache.Cache
+import androidx.media3.datasource.cache.NoOpCacheEvictor
+import androidx.media3.datasource.cache.SimpleCache
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.offline.DefaultDownloadIndex
 import androidx.media3.exoplayer.offline.Download
 import androidx.media3.exoplayer.offline.DownloadHelper
 import androidx.media3.exoplayer.offline.DownloadManager
 import androidx.media3.exoplayer.offline.DownloadNotificationHelper
-import androidx.media3.exoplayer.offline.DownloadRequest
 import androidx.media3.exoplayer.offline.DownloadService
 import androidx.media3.exoplayer.scheduler.NoOpScheduler
 import androidx.media3.exoplayer.scheduler.Scheduler
-import androidx.media3.datasource.cache.Cache
-import androidx.media3.datasource.cache.NoOpCacheEvictor
-import androidx.media3.datasource.cache.SimpleCache
-import androidx.media3.database.StandaloneDatabaseProvider
 import com.vdp.app.data.db.Indirme
 import com.vdp.app.data.db.VdpDb
 import kotlinx.coroutines.CompletableDeferred
@@ -34,6 +34,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.io.File
+import java.io.IOException
 import java.util.concurrent.Executor
 
 // İndirme altyapısı: önbellek, indirme yöneticisi ve kalıcı kayıtlar
@@ -51,7 +52,7 @@ object PrimeIndirmeDeposu {
     var yonetici: DownloadManager? = null
         private set
 
-    // Ana iş parçacığında çalıştıran yürütücü
+    // İşleri ana iş parçacığında çalıştırır
     val anaYurutucu = Executor { islem -> Handler(Looper.getMainLooper()).post(islem) }
 
     // Önbellek ve yöneticiyi bir kez kurar
@@ -146,12 +147,11 @@ object PrimeIndirmeYoneticisi {
             override fun onDownloadChanged(indirme: Download, sebep: Int) {
                 kapsam.launch {
                     val dao = VdpDb.al(uygulama).indirmeDao()
-                    val durum = durumaCevir(indirme.state)
-                    dao.durum(indirme.request.id, durum, indirme.percentDownloaded.toInt())
+                    dao.durum(indirme.request.id, durumaCevir(indirme.state), indirme.percentDownloaded.toInt())
 
                     val anahtar = indirme.request.drmKeySetId
                     if (anahtar != null && anahtar.isNotEmpty()) {
-                        dao.anahtar(indirme.request.id, android.util.Base64.encodeToString(anahtar, android.util.Base64.NO_WRAP))
+                        dao.anahtar(indirme.request.id, Base64.encodeToString(anahtar, Base64.NO_WRAP))
                     }
                 }
             }
@@ -217,7 +217,7 @@ object PrimeIndirmeYoneticisi {
                 if (!hazir.isCompleted) hazir.complete(true)
             }
 
-            override fun onPrepareError(mediaItem: MediaItem, hata: java.io.IOException) {
+            override fun onPrepareError(mediaItem: MediaItem, hata: IOException) {
                 if (!hazir.isCompleted) hazir.complete(false)
             }
         })
@@ -229,9 +229,9 @@ object PrimeIndirmeYoneticisi {
 
             // Ses dili seçilir
             if (!sesDili.isNullOrBlank()) {
-                val grup = yardimci.mappedTrackGroups.groups.firstOrNull { grup ->
-                    grup.type == C.TRACK_TYPE_AUDIO &&
-                        (0 until grup.length).any { grup.getTrackFormat(it).language == sesDili }
+                val grup = yardimci.mappedTrackGroups.groups.firstOrNull { aday ->
+                    aday.type == C.TRACK_TYPE_AUDIO &&
+                        (0 until aday.length).any { aday.getTrackFormat(it).language == sesDili }
                 }
                 if (grup != null) {
                     val sira = (0 until grup.length).first { grup.getTrackFormat(it).language == sesDili }
@@ -244,14 +244,11 @@ object PrimeIndirmeYoneticisi {
                 yardimci.mappedTrackGroups.groups
                     .filter { it.type == C.TRACK_TYPE_TEXT }
                     .forEach { grup ->
-                        yardimci.clearTrackSelections { secim ->
-                            secim.trackGroup == grup.mediaTrackGroup
-                        }
+                        yardimci.clearTrackSelections { secim -> secim.trackGroup == grup.mediaTrackGroup }
                     }
             }
 
             val istek = yardimci.downloadRequest(kimlik)
-            istek.drmKeySetId
 
             val kayit = Indirme(
                 kimlik = kimlik,
@@ -278,10 +275,7 @@ object PrimeIndirmeYoneticisi {
 
     // İndirmeyi duraklatır
     fun duraklat(context: Context, kimlik: String) {
-        PrimeIndirmeDeposu.hazirla(context)
-        val istek = DownloadRequest.Builder(kimlik, Uri.EMPTY).build()
         DownloadService.sendSetStopReason(context, PrimeIndirmeServisi::class.java, kimlik, 1, true)
-        istek.toString()
     }
 
     // İndirmeyi siler
