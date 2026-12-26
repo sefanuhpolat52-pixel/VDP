@@ -1,0 +1,229 @@
+package com.vdp.app.data.prime
+
+import android.annotation.SuppressLint
+import android.content.Context
+import android.os.Handler
+import android.os.Looper
+import android.view.View
+import android.webkit.CookieManager
+import android.webkit.WebResourceError
+import android.webkit.WebResourceRequest
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import org.json.JSONArray
+import org.json.JSONTokener
+import kotlin.coroutines.resume
+
+// Prime sayfaları görünmez bir WebView ile açılır, içerik JS ile okunur
+// Böylece bilinmeyen API adreslerine bağımlılık kalmaz
+class PrimeKaziyici {
+
+    sealed interface Ham {
+        data class Basarili(val json: String) : Ham
+        data class Hata(val mesaj: String, val oturum: Boolean = false) : Ham
+    }
+
+    companion object {
+
+        // Sayfa açıldıktan sonra ne sıklıkla yoklanacağı
+        private const val ARALIK = 500L
+
+        // Tek sayfa için en fazla yoklama süresi
+        private const val EN_FAZLA = 12_000L
+
+        // Tek sayfa için üst sınır
+        private const val TAM_ZAMAN = 18_000L
+
+        // Tüm adresler için toplam bütçe
+        private const val TOPLAM_BUTCE = 30_000L
+
+        // Ana sayfa adresleri
+        val ANA = listOf(
+            "https://www.primevideo.com/",
+            "https://www.primevideo.com/storefront"
+        )
+
+        // Sayfadaki başlık bağlantılarını raflara göre toplar
+        const val BASLIK_BETIGI = """(function(){
+  var gruplar = {};
+  var gorulen = {};
+  function rafAdi(a){
+    var p = a;
+    for (var i = 0; i < 9 && p; i++) {
+      p = p.parentElement;
+      if (!p) break;
+      var h = p.querySelector('h2,h3,[data-testid*=header],[class*=header]');
+      if (h) {
+        var t = (h.textContent || '').trim();
+        if (t && t.length < 70) return t;
+      }
+    }
+    return 'Öne çıkanlar';
+  }
+  var baglar = document.querySelectorAll('a[href*="/detail/"]');
+  for (var i = 0; i < baglar.length; i++) {
+    var a = baglar[i];
+    var m = (a.getAttribute('href') || '').match(/\/detail\/([A-Za-z0-9]{8,})/);
+    if (!m) continue;
+    var k = m[1];
+    if (gorulen[k]) continue;
+    var img = a.querySelector('img');
+    var ad = (a.getAttribute('aria-label') || '').trim();
+    if (!ad && img) ad = (img.getAttribute('alt') || '').trim();
+    if (!ad) ad = (a.textContent || '').trim();
+    if (!ad) continue;
+    gorulen[k] = 1;
+    var raf = rafAdi(a);
+    if (!gruplar[raf]) gruplar[raf] = { ad: raf, ogeler: [] };
+    gruplar[raf].ogeler.push({
+      kimlik: k,
+      ad: ad.substring(0, 120),
+      kapak: img ? (img.getAttribute('src') || img.getAttribute('data-src') || '') : '',
+      yil: '',
+      tur: ''
+    });
+  }
+  var cikti = [];
+  for (var anahtar in gruplar) {
+    if (gruplar[anahtar].ogeler.length > 0) cikti.push(gruplar[anahtar]);
+  }
+  return JSON.stringify(cikti);
+})()"""
+
+        // Hata durumunu ortak sonuca çevirir
+        fun hata(ham: Ham.Hata): PrimeSonuc<Nothing> =
+            if (ham.oturum) PrimeSonuc.OturumBitti else PrimeSonuc.Hata(ham.mesaj)
+    }
+
+    // Adresler sırayla denenir, ilk dolu sonuç döner
+    suspend fun cek(context: Context, adresler: List<String>, betik: String): Ham {
+        val baslangic = System.currentTimeMillis()
+        var son: Ham = Ham.Hata("Sayfa açılamadı")
+
+        for (adres in adresler) {
+            if (System.currentTimeMillis() - baslangic > TOPLAM_BUTCE) break
+            val sonuc = tek(context, adres, betik)
+            if (sonuc is Ham.Basarili && doluMu(sonuc.json)) return sonuc
+            son = sonuc
+            if (sonuc is Ham.Hata && sonuc.oturum) return sonuc
+        }
+        return son
+    }
+
+    private fun doluMu(json: String): Boolean = try {
+        JSONArray(json).length() > 0
+    } catch (_: Exception) {
+        false
+    }
+
+    // Kayıtlı çerezleri WebView kavanozuna yazar
+    private fun cerezYaz(context: Context) {
+        val cerez = PrimeSession.cerez(context) ?: return
+        val yonetici = CookieManager.getInstance()
+        yonetici.setAcceptCookie(true)
+        for (parca in cerez.split(";")) {
+            val temiz = parca.trim()
+            if (temiz.isEmpty() || !temiz.contains("=")) continue
+            yonetici.setCookie("https://www.primevideo.com", temiz)
+        }
+        yonetici.flush()
+    }
+
+    // evaluateJavascript sonucu JSON metnine çevrilir
+    private fun coz(ham: String?): String? {
+        if (ham == null || ham == "null") return null
+        return try {
+            JSONTokener(ham).nextValue() as? String
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    @SuppressLint("SetJavaScriptEnabled")
+    private suspend fun tek(context: Context, adres: String, betik: String): Ham =
+        withContext(Dispatchers.Main) {
+            cerezYaz(context)
+            var webView: WebView? = null
+            try {
+                withTimeoutOrNull(TAM_ZAMAN) {
+                    suspendCancellableCoroutine { islem ->
+                        val w = WebView(context.applicationContext)
+                        webView = w
+
+                        w.settings.javaScriptEnabled = true
+                        w.settings.domStorageEnabled = true
+                        w.settings.userAgentString = PrimeSession.MASAUSTU_UA
+                        w.settings.loadWithOverviewMode = true
+                        w.settings.useWideViewPort = true
+
+                        CookieManager.getInstance().setAcceptThirdPartyCookies(w, true)
+
+                        // Görünmez WebView'in ölçüsü verilir ki sayfa normal yerleşsin
+                        val genislik = View.MeasureSpec.makeMeasureSpec(1080, View.MeasureSpec.EXACTLY)
+                        val yukseklik = View.MeasureSpec.makeMeasureSpec(1920, View.MeasureSpec.EXACTLY)
+                        w.measure(genislik, yukseklik)
+                        w.layout(0, 0, 1080, 1920)
+
+                        val isleyici = Handler(Looper.getMainLooper())
+                        var adim = 0
+                        var durdu = false
+
+                        fun bitir(deger: Ham) {
+                            if (durdu) return
+                            durdu = true
+                            isleyici.removeCallbacksAndMessages(null)
+                            if (!islem.isCompleted) islem.resume(deger)
+                        }
+
+                        val yokla = object : Runnable {
+                            override fun run() {
+                                if (durdu) return
+                                adim++
+                                w.evaluateJavascript(betik) { ham ->
+                                    val metin = coz(ham)
+                                    if (metin != null && doluMu(metin)) {
+                                        bitir(Ham.Basarili(metin))
+                                    } else if (adim * ARALIK >= EN_FAZLA) {
+                                        bitir(Ham.Hata("Sayfada başlık bulunamadı"))
+                                    } else {
+                                        isleyici.postDelayed(this, ARALIK)
+                                    }
+                                }
+                            }
+                        }
+
+                        w.webViewClient = object : WebViewClient() {
+                            override fun onPageFinished(gorsel: WebView, url: String) {
+                                if (url.contains("/ap/signin")) {
+                                    bitir(Ham.Hata("Oturum geçersiz", oturum = true))
+                                    return
+                                }
+                                isleyici.postDelayed(yokla, 1500)
+                            }
+
+                            override fun onReceivedError(
+                                gorsel: WebView,
+                                istek: WebResourceRequest,
+                                hata: WebResourceError
+                            ) {
+                                if (istek.isForMainFrame) {
+                                    bitir(Ham.Hata("Sayfa yüklenemedi: ${hata.description}"))
+                                }
+                            }
+                        }
+
+                        islem.invokeOnCancellation { isleyici.removeCallbacksAndMessages(null) }
+                        w.loadUrl(adres)
+                    }
+                } ?: Ham.Hata("Zaman aşımı")
+            } catch (hata: Exception) {
+                Ham.Hata("Kazıma hatası: ${hata.message}")
+            } finally {
+                webView?.destroy()
+            }
+        }
+}
