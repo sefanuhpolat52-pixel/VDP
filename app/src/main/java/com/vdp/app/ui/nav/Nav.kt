@@ -1,5 +1,6 @@
 package com.vdp.app.ui.nav
 
+import android.net.Uri
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -23,8 +24,8 @@ import com.vdp.app.ui.screens.OynaticiEkrani
 import com.vdp.app.ui.screens.PlatformAnaEkrani
 import com.vdp.app.ui.screens.TanilamaEkrani
 import com.vdp.app.ui.screens.prime.CevrimdisiOynatEkrani
-import com.vdp.app.ui.screens.prime.PrimeIndirmeMenusuEkrani
 import com.vdp.app.ui.screens.prime.PrimeAnaEkrani
+import com.vdp.app.ui.screens.prime.PrimeIndirmeMenusuEkrani
 
 // Uygulamanın kök yerleşimi
 @Composable
@@ -45,7 +46,7 @@ fun VdpRoot(platform: Platform, onPlatformSec: (Platform) -> Unit) {
                 if (platform == Platform.PRIME) {
                     PrimeAnaEkrani(
                         onBaslikSec = { kimlik -> nav.navigate("detay/$kimlik") },
-                        onIndir = { kimlik, ad -> nav.navigate("pindir/$kimlik/${android.net.Uri.encode(ad)}") },
+                        onIndir = { kimlik, ad -> nav.navigate("pindir/$kimlik/${Uri.encode(ad)}") },
                         onTani = { nav.navigate("tanilama") }
                     )
                 } else {
@@ -75,15 +76,6 @@ fun VdpRoot(platform: Platform, onPlatformSec: (Platform) -> Unit) {
                     onGeri = { nav.popBackStack() }
                 )
             }
-            composable("indirilenler") {
-                IndirilenlerEkrani(onOynat = { kimlik -> nav.navigate("cevrimdisi/$kimlik") })
-            }
-            composable("kuyruk") { KuyrukEkrani() }
-            composable("ayarlar") {
-                AyarlarEkrani(onHatalar = { nav.navigate("hatalar") })
-            }
-            composable("hatalar") { HatalarEkrani(onGeri = { nav.popBackStack() }) }
-            composable("tanilama") { TanilamaEkrani(onGeri = { nav.popBackStack() }) }
             composable(
                 route = "pindir/{kimlik}/{ad}",
                 arguments = listOf(
@@ -106,6 +98,15 @@ fun VdpRoot(platform: Platform, onPlatformSec: (Platform) -> Unit) {
                     onKapat = { nav.popBackStack() }
                 )
             }
+            composable("indirilenler") {
+                IndirilenlerEkrani(onOynat = { kimlik -> nav.navigate("cevrimdisi/$kimlik") })
+            }
+            composable("kuyruk") { KuyrukEkrani() }
+            composable("ayarlar") {
+                AyarlarEkrani(onHatalar = { nav.navigate("hatalar") })
+            }
+            composable("hatalar") { HatalarEkrani(onGeri = { nav.popBackStack() }) }
+            composable("tanilama") { TanilamaEkrani(onGeri = { nav.popBackStack() }) }
             composable(
                 route = "oynatici/{kimlik}",
                 arguments = listOf(navArgument("kimlik") { type = NavType.StringType })
