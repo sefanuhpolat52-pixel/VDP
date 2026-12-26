@@ -40,13 +40,15 @@ import com.vdp.app.data.prime.PrimeBolum
 import com.vdp.app.data.prime.PrimeDetay
 import com.vdp.app.ui.theme.Aralik
 import com.vdp.app.ui.theme.Vdp
+import androidx.compose.material.icons.filled.Download
 
 // Başlık detayı: özet, sezonlar ve bölümler
 @Composable
 fun PrimeDetayEkrani(
     durum: PrimeDetayDurum,
     onKapat: () -> Unit,
-    onOynat: (String, String) -> Unit
+    onOynat: (String, String) -> Unit,
+    onIndir: (String, String) -> Unit
 ) {
     Column(
         modifier = Modifier
@@ -100,14 +102,18 @@ fun PrimeDetayEkrani(
                 )
             }
 
-            is PrimeDetayDurum.Hazir -> Icerik(durum.detay, onOynat)
+            is PrimeDetayDurum.Hazir -> Icerik(durum.detay, onOynat, onIndir)
         }
     }
 }
 
 // Detay gövdesi
 @Composable
-private fun Icerik(detay: PrimeDetay, onOynat: (String, String) -> Unit) {
+private fun Icerik(
+    detay: PrimeDetay,
+    onOynat: (String, String) -> Unit,
+    onIndir: (String, String) -> Unit
+) {
     val sezonlar = detay.bolumler.groupBy { it.sezon }.toSortedMap()
 
     LazyColumn(
@@ -196,7 +202,7 @@ private fun Icerik(detay: PrimeDetay, onOynat: (String, String) -> Unit) {
                 )
             }
             items(bolumler) { bolum ->
-                Satir(bolum, onOynat)
+                Satir(bolum, onOynat, onIndir)
             }
         }
     }
@@ -204,7 +210,11 @@ private fun Icerik(detay: PrimeDetay, onOynat: (String, String) -> Unit) {
 
 // Tek bölüm satırı
 @Composable
-private fun Satir(bolum: PrimeBolum, onOynat: (String, String) -> Unit) {
+private fun Satir(
+    bolum: PrimeBolum,
+    onOynat: (String, String) -> Unit,
+    onIndir: (String, String) -> Unit
+) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -226,7 +236,15 @@ private fun Satir(bolum: PrimeBolum, onOynat: (String, String) -> Unit) {
             )
         }
         Spacer(Modifier.width(Aralik.m))
-        Column(modifier = Modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.weight(1f)) 
+        IconButton(onClick = { onIndir(bolum.kimlik, bolum.ad) }) {
+            Icon(
+                Icons.Filled.Download,
+                contentDescription = "İndir",
+                tint = Vdp.Soluk,
+                modifier = Modifier.size(18.dp)
+            )
+        } {
             Text(
                 bolum.ad,
                 style = MaterialTheme.typography.bodyMedium,
