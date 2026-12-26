@@ -221,7 +221,7 @@ private fun Katalog(
         }
 
         LazyColumn(modifier = Modifier.fillMaxSize()) {
-            items(raflar) { raf ->
+            raflar.forEach { raf ->
                 item {
                     Text(
                         raf.ad,
@@ -269,7 +269,7 @@ private fun Kart(oge: PrimeBaslik, onSec: (String) -> Unit, modifier: Modifier) 
                 .fillMaxWidth()
                 .height(170.dp)
                 .clip(RoundedCornerShape(8.dp))
-                .background(Vdp.Kart)
+                .background(MaterialTheme.colorScheme.surfaceVariant)
         )
         Spacer(Modifier.height(Aralik.s))
         Text(
