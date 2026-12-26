@@ -1,6 +1,7 @@
 package com.vdp.app.ui.screens.prime
 
 import android.app.Application
+import android.content.Context
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.vdp.app.data.prime.PrimeBaslik
@@ -17,9 +18,9 @@ import kotlinx.coroutines.launch
 
 // Prime ekranının durumu
 sealed interface PrimeDurum {
-    data object Giris : PrimeDurum
+    data class Giris(val mesaj: String? = null) : PrimeDurum
     data object Yukleniyor : PrimeDurum
-    data class Hata(val mesaj: String, val oturumBitti: Boolean = false) : PrimeDurum
+    data class Hata(val mesaj: String) : PrimeDurum
     data class Hazir(val raflar: List<PrimeRaf>) : PrimeDurum
 }
 
@@ -44,32 +45,59 @@ class PrimeViewModel(uygulama: Application) : AndroidViewModel(uygulama) {
 
     private var aramaIsi: Job? = null
     private var detayIsi: Job? = null
+    private var katalogIsi: Job? = null
 
-    // Kataloğu yükler; oturum yoksa giriş ekranına düşer
+    // Kataloğu yükler; gerçek oturum yoksa giriş ekranında kalır
     fun baslat(zorla: Boolean = false) {
         val context = getApplication<Application>()
 
         if (!PrimeSession.varMi(context)) {
-            _durum.value = PrimeDurum.Giris
+            if (_durum.value !is PrimeDurum.Giris) _durum.value = PrimeDurum.Giris()
             return
         }
         if (_durum.value is PrimeDurum.Hazir && !zorla) return
+        if (katalogIsi?.isActive == true) return
 
+        katalogIsi = viewModelScope.launch { yukle(context) }
+    }
+
+    // Girişi doğrular; katalog açılmadan katalog ekranına geçilmez
+    fun girisDogrula() {
+        val context = getApplication<Application>()
+        val harita = PrimeSession.topla(context)
+        val metin = harita.entries.joinToString("; ") { "${it.key}=${it.value}" }
+
+        if (!PrimeSession.girisVarMi(metin)) {
+            _durum.value = PrimeDurum.Giris(
+                "Giriş henüz algılanmadı. Hesabına girdikten sonra tekrar dene."
+            )
+            return
+        }
+
+        PrimeSession.kaydet(context, harita)
+        katalogIsi?.cancel()
+        katalogIsi = viewModelScope.launch { yukle(context) }
+    }
+
+    // Katalog yükleme işi; başarısızlıkta oturum silinmez
+    private suspend fun yukle(context: Context) {
         _durum.value = PrimeDurum.Yukleniyor
-        viewModelScope.launch {
-            when (val sonuc = PrimeRepository.anaRaflar(context)) {
-                is PrimeSonuc.Basarili -> {
-                    if (sonuc.veri.isEmpty()) {
-                        _durum.value = PrimeDurum.Hata("Katalog boş döndü")
-                    } else {
-                        _durum.value = PrimeDurum.Hazir(sonuc.veri)
-                    }
+
+        when (val sonuc = PrimeRepository.anaRaflar(context)) {
+            is PrimeSonuc.Basarili -> {
+                if (sonuc.veri.isEmpty()) {
+                    _durum.value = PrimeDurum.Giris("Katalog boş döndü. Tekrar dene.")
+                } else {
+                    _durum.value = PrimeDurum.Hazir(sonuc.veri)
                 }
-                is PrimeSonuc.Hata -> _durum.value = PrimeDurum.Hata(sonuc.mesaj)
-                PrimeSonuc.OturumBitti -> {
-                    PrimeSession.temizle(context)
-                    _durum.value = PrimeDurum.Hata("Oturum süresi doldu", oturumBitti = true)
-                }
+            }
+
+            is PrimeSonuc.Hata -> _durum.value = PrimeDurum.Hata(sonuc.mesaj)
+
+            PrimeSonuc.OturumBitti -> {
+                // Tarayıcı çerezleri korunur, sadece kayıt düşürülür
+                PrimeSession.kaydiSil(context)
+                _durum.value = PrimeDurum.Giris("Oturum doğrulanamadı, yeniden giriş yap.")
             }
         }
     }
@@ -107,9 +135,9 @@ class PrimeViewModel(uygulama: Application) : AndroidViewModel(uygulama) {
                 is PrimeSonuc.Basarili -> _detay.value = PrimeDetayDurum.Hazir(sonuc.veri)
                 is PrimeSonuc.Hata -> _detay.value = PrimeDetayDurum.Hata(sonuc.mesaj)
                 PrimeSonuc.OturumBitti -> {
-                    PrimeSession.temizle(getApplication())
+                    PrimeSession.kaydiSil(getApplication())
                     _detay.value = PrimeDetayDurum.Yok
-                    _durum.value = PrimeDurum.Hata("Oturum süresi doldu", oturumBitti = true)
+                    _durum.value = PrimeDurum.Giris("Oturum doğrulanamadı, yeniden giriş yap.")
                 }
             }
         }
@@ -121,17 +149,15 @@ class PrimeViewModel(uygulama: Application) : AndroidViewModel(uygulama) {
         _detay.value = PrimeDetayDurum.Yok
     }
 
-    // Giriş tamamlandı, katalog yeniden yüklenir
-    fun girisBitti() {
-        _arama.value = emptyList()
-        baslat(true)
-    }
-
-    // Oturumu kapatır
+    // Oturumu tamamen kapatır
     fun cikis() {
+        katalogIsi?.cancel()
+        aramaIsi?.cancel()
+        detayIsi?.cancel()
+
         PrimeSession.temizle(getApplication())
         _arama.value = emptyList()
         _detay.value = PrimeDetayDurum.Yok
-        _durum.value = PrimeDurum.Giris
+        _durum.value = PrimeDurum.Giris()
     }
 }
