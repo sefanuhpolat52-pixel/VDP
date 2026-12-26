@@ -41,6 +41,29 @@ data class PrimeDetay(
     val bolumler: List<PrimeBolum>
 )
 
+// Ses seçeneği
+data class PrimeSes(
+    val id: String,
+    val dil: String,
+    val ad: String
+)
+
+// Altyazı seçeneği
+data class PrimeAltyazi(
+    val dil: String,
+    val ad: String,
+    val url: String
+)
+
+// Oynatma ve indirme kaynağı
+data class PrimeKaynak(
+    val mpd: String,
+    val lisans: String,
+    val pssh: String,
+    val sesler: List<PrimeSes>,
+    val altyazilar: List<PrimeAltyazi>
+)
+
 // JSON'dan başlık okur
 internal fun JSONObject.baslikOku(): PrimeBaslik? {
     val kimlik = optString("kimlik")
@@ -75,5 +98,27 @@ internal fun JSONObject.bolumOku(): PrimeBolum? {
         no = numara,
         ad = optString("ad").ifBlank { "Bölüm $numara" },
         sure = optString("sure")
+    )
+}
+
+// JSON'dan ses okur
+internal fun JSONObject.sesOku(): PrimeSes {
+    val dil = optString("dil")
+    return PrimeSes(
+        id = optString("id"),
+        dil = dil,
+        ad = optString("ad").ifBlank { dil.ifBlank { "Ses" } }
+    )
+}
+
+// JSON'dan altyazı okur
+internal fun JSONObject.altyaziOku(): PrimeAltyazi? {
+    val url = optString("url")
+    if (url.isBlank()) return null
+    val dil = optString("dil")
+    return PrimeAltyazi(
+        dil = dil,
+        ad = optString("ad").ifBlank { dil.ifBlank { "Altyazı" } },
+        url = url
     )
 }
