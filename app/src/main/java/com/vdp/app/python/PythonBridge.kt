@@ -46,7 +46,7 @@ object PythonBridge {
         val bayrak = IptalBayragi()
         bayraklar[kimlik] = bayrak
 
-        val is: Job = kapsam.launch {
+        val isi: Job = kapsam.launch {
             try {
                 val modul = Python.getInstance().getModule(betik)
                 val yazici = OlayYazici(onOlay)
@@ -59,7 +59,7 @@ object PythonBridge {
             }
         }
 
-        bayrak.baglanti = is
+        bayrak.baglanti = isi
         return kimlik
     }
 
