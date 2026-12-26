@@ -47,6 +47,14 @@ class PrimeKaziyici {
             "https://www.primevideo.com/storefront"
         )
 
+        // Sayfada giriş duvarı var mı
+        const val GIRIS_BETIGI = """(function(){
+  var yol = location.pathname || '';
+  if (/\/ap\/(signin|register)|signin/i.test(yol)) return 'yok';
+  if (document.querySelector('#ap_email, input[name="email"], form[name="signIn"]')) return 'yok';
+  return 'var';
+})()"""
+
         // Sayfadaki başlık bağlantılarını raflara göre toplar
         const val BASLIK_BETIGI = """(function(){
   var gruplar = {};
@@ -177,17 +185,10 @@ class PrimeKaziyici {
         false
     }
 
-    // Kayıtlı çerezleri WebView kavanozuna yazar
+    // Kayıtlı çerezler tarayıcı kavanozuna yazılır
     private fun cerezYaz(context: Context) {
-        val cerez = PrimeSession.cerez(context) ?: return
-        val yonetici = CookieManager.getInstance()
-        yonetici.setAcceptCookie(true)
-        for (parca in cerez.split(";")) {
-            val temiz = parca.trim()
-            if (temiz.isEmpty() || !temiz.contains("=")) continue
-            yonetici.setCookie("https://www.primevideo.com", temiz)
-        }
-        yonetici.flush()
+        CookieManager.getInstance().setAcceptCookie(true)
+        PrimeSession.kavanozaYaz(context)
     }
 
     // evaluateJavascript sonucu JSON metnine çevrilir
@@ -199,6 +200,10 @@ class PrimeKaziyici {
             null
         }
     }
+
+    // Giriş duvarına düşüldü mü
+    private fun girisDuvarinda(url: String): Boolean =
+        url.contains("/ap/signin") || url.contains("/ap/register") || url.contains("signin")
 
     @SuppressLint("SetJavaScriptEnabled")
     private suspend fun tek(context: Context, adres: String, betik: String): Ham =
@@ -236,6 +241,17 @@ class PrimeKaziyici {
                             if (!islem.isCompleted) islem.resume(deger)
                         }
 
+                        // Başlık bulunamadıysa önce giriş duvarına bakılır
+                        fun bosSayfa() {
+                            w.evaluateJavascript(GIRIS_BETIGI) { ham ->
+                                if (coz(ham) == "yok") {
+                                    bitir(Ham.Hata("Oturum geçersiz", oturum = true))
+                                } else {
+                                    bitir(Ham.Hata("Sayfada başlık bulunamadı"))
+                                }
+                            }
+                        }
+
                         val yokla = object : Runnable {
                             override fun run() {
                                 if (durdu) return
@@ -245,7 +261,7 @@ class PrimeKaziyici {
                                     if (metin != null && doluMu(metin)) {
                                         bitir(Ham.Basarili(metin))
                                     } else if (adim * ARALIK >= EN_FAZLA) {
-                                        bitir(Ham.Hata("Sayfada başlık bulunamadı"))
+                                        bosSayfa()
                                     } else {
                                         isleyici.postDelayed(this, ARALIK)
                                     }
@@ -255,7 +271,7 @@ class PrimeKaziyici {
 
                         w.webViewClient = object : WebViewClient() {
                             override fun onPageFinished(gorsel: WebView, url: String) {
-                                if (url.contains("/ap/signin")) {
+                                if (girisDuvarinda(url)) {
                                     bitir(Ham.Hata("Oturum geçersiz", oturum = true))
                                     return
                                 }
