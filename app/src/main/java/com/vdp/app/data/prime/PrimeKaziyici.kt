@@ -149,8 +149,8 @@ class PrimeKaziyici {
             cerezYaz(context)
             var webView: WebView? = null
             try {
-                withTimeoutOrNull(TAM_ZAMAN) {
-                    suspendCancellableCoroutine { islem ->
+                val sonuc = withTimeoutOrNull<Ham>(TAM_ZAMAN) {
+                    suspendCancellableCoroutine<Ham> { islem ->
                         val w = WebView(context.applicationContext)
                         webView = w
 
@@ -219,7 +219,8 @@ class PrimeKaziyici {
                         islem.invokeOnCancellation { isleyici.removeCallbacksAndMessages(null) }
                         w.loadUrl(adres)
                     }
-                } ?: Ham.Hata("Zaman aşımı")
+                }
+                sonuc ?: Ham.Hata("Zaman aşımı")
             } catch (hata: Exception) {
                 Ham.Hata("Kazıma hatası: ${hata.message}")
             } finally {
