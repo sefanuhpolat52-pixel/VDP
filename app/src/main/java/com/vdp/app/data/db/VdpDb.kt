@@ -9,6 +9,8 @@ import androidx.room.PrimaryKey
 import androidx.room.Query
 import androidx.room.RoomDatabase
 import androidx.room.Update
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 
 // İndirilen dosya kaydı
 @Entity(tableName = "indirmeler")
@@ -18,10 +20,14 @@ data class Indirme(
     val baslik: String,
     val bolum: String,
     val kalite: String,
-    val dosyaYolu: String?,
-    val boyut: Long,
-    val durum: String,
-    val olusturma: Long
+    val dosyaYolu: String? = null,
+    val boyut: Long = 0,
+    val durum: String = "kuyruk",
+    val olusturma: Long = 0,
+    val ilerleme: Int = 0,
+    val mpd: String? = null,
+    val lisans: String? = null,
+    val anahtar: String? = null
 )
 
 // Kuyruk öğesi
@@ -63,11 +69,26 @@ interface IndirmeDao {
     @Query("SELECT * FROM indirmeler ORDER BY olusturma DESC")
     suspend fun hepsi(): List<Indirme>
 
+    @Query("SELECT * FROM indirmeler WHERE durum IN ('iniyor','kuyruk','duraklatildi') ORDER BY olusturma ASC")
+    suspend fun kuyruk(): List<Indirme>
+
     @Query("SELECT * FROM indirmeler WHERE platform = :platform ORDER BY olusturma DESC")
     suspend fun platformaGore(platform: String): List<Indirme>
 
+    @Query("SELECT * FROM indirmeler WHERE kimlik = :kimlik LIMIT 1")
+    suspend fun tek(kimlik: String): Indirme?
+
+    @Query("SELECT COUNT(*) FROM indirmeler")
+    suspend fun sayi(): Int
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun ekle(kayit: Indirme)
+
+    @Query("UPDATE indirmeler SET durum = :durum, ilerleme = :ilerleme WHERE kimlik = :kimlik")
+    suspend fun durum(kimlik: String, durum: String, ilerleme: Int)
+
+    @Query("UPDATE indirmeler SET anahtar = :anahtar WHERE kimlik = :kimlik")
+    suspend fun anahtar(kimlik: String, anahtar: String?)
 
     @Query("DELETE FROM indirmeler WHERE kimlik = :kimlik")
     suspend fun sil(kimlik: String)
@@ -117,7 +138,7 @@ interface OturumDao {
 
 @Database(
     entities = [Indirme::class, KuyrukOgesi::class, GecmisKaydi::class, Oturum::class],
-    version = 1,
+    version = 2,
     exportSchema = false
 )
 abstract class VdpDb : RoomDatabase() {
@@ -129,6 +150,16 @@ abstract class VdpDb : RoomDatabase() {
     companion object {
         private const val AD = "vdp.db"
 
+        // Sürüm 1'den 2'ye: indirme kaydına oynatma alanları eklenir
+        private val GOC = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE indirmeler ADD COLUMN ilerleme INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE indirmeler ADD COLUMN mpd TEXT")
+                db.execSQL("ALTER TABLE indirmeler ADD COLUMN lisans TEXT")
+                db.execSQL("ALTER TABLE indirmeler ADD COLUMN anahtar TEXT")
+            }
+        }
+
         @Volatile
         private var ornek: VdpDb? = null
 
@@ -138,7 +169,7 @@ abstract class VdpDb : RoomDatabase() {
                     context.applicationContext,
                     VdpDb::class.java,
                     AD
-                ).build().also { ornek = it }
+                ).addMigrations(GOC).build().also { ornek = it }
             }
         }
     }
