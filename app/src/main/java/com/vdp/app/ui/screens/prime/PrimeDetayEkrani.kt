@@ -128,7 +128,7 @@ private fun Icerik(detay: PrimeDetay, onOynat: (String, String) -> Unit) {
                         .width(110.dp)
                         .height(160.dp)
                         .clip(RoundedCornerShape(8.dp))
-                        .background(Vdp.Kart)
+                        .background(MaterialTheme.colorScheme.surfaceVariant)
                 )
                 Spacer(Modifier.width(Aralik.m))
                 Column(modifier = Modifier.fillMaxWidth()) {
@@ -216,7 +216,7 @@ private fun Satir(bolum: PrimeBolum, onOynat: (String, String) -> Unit) {
             modifier = Modifier
                 .size(34.dp)
                 .clip(RoundedCornerShape(6.dp))
-                .background(Vdp.Kart),
+                .background(MaterialTheme.colorScheme.surfaceVariant),
             contentAlignment = Alignment.Center
         ) {
             Text(
