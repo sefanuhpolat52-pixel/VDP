@@ -5,6 +5,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -14,11 +15,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.item
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -43,7 +46,7 @@ import com.vdp.app.ui.theme.Vdp
 fun PrimeDetayEkrani(
     durum: PrimeDetayDurum,
     onKapat: () -> Unit,
-    onBolumSec: (String) -> Unit
+    onOynat: (String, String) -> Unit
 ) {
     Column(
         modifier = Modifier
@@ -57,7 +60,7 @@ fun PrimeDetayEkrani(
             verticalAlignment = Alignment.CenterVertically
         ) {
             IconButton(onClick = onKapat) {
-                Icon(Icons.Filled.ArrowBack, içerikDescription = "Geri", tint = Vdp.Metin)
+                Icon(Icons.Filled.ArrowBack, contentDescription = "Geri", tint = Vdp.Metin)
             }
             Text(
                 "Detay",
@@ -97,19 +100,19 @@ fun PrimeDetayEkrani(
                 )
             }
 
-            is PrimeDetayDurum.Hazir -> Icerik(durum.detay, onBolumSec)
+            is PrimeDetayDurum.Hazir -> Icerik(durum.detay, onOynat)
         }
     }
 }
 
 // Detay gövdesi
 @Composable
-private fun Icerik(detay: PrimeDetay, onBolumSec: (String) -> Unit) {
+private fun Icerik(detay: PrimeDetay, onOynat: (String, String) -> Unit) {
     val sezonlar = detay.bolumler.groupBy { it.sezon }.toSortedMap()
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = androidx.compose.foundation.layout.PaddingValues(
+        contentPadding = PaddingValues(
             start = Aralik.l,
             end = Aralik.l,
             bottom = Aralik.xl
@@ -141,6 +144,21 @@ private fun Icerik(detay: PrimeDetay, onBolumSec: (String) -> Unit) {
                             style = MaterialTheme.typography.bodySmall,
                             color = Vdp.Soluk
                         )
+                    }
+                    Spacer(Modifier.height(Aralik.m))
+                    Button(
+                        onClick = { onOynat(detay.baslik.kimlik, detay.baslik.ad) },
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = Platform.PRIME.renk
+                        )
+                    ) {
+                        Icon(
+                            Icons.Filled.PlayArrow,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(Modifier.width(Aralik.s))
+                        Text("Oynat")
                     }
                 }
             }
@@ -178,7 +196,7 @@ private fun Icerik(detay: PrimeDetay, onBolumSec: (String) -> Unit) {
                 )
             }
             items(bolumler) { bolum ->
-                Satir(bolum, onBolumSec)
+                Satir(bolum, onOynat)
             }
         }
     }
@@ -186,11 +204,11 @@ private fun Icerik(detay: PrimeDetay, onBolumSec: (String) -> Unit) {
 
 // Tek bölüm satırı
 @Composable
-private fun Satir(bolum: PrimeBolum, onBolumSec: (String) -> Unit) {
+private fun Satir(bolum: PrimeBolum, onOynat: (String, String) -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable { onBolumSec(bolum.kimlik) }
+            .clickable { onOynat(bolum.kimlik, bolum.ad) }
             .padding(vertical = Aralik.m),
         verticalAlignment = Alignment.CenterVertically
     ) {
