@@ -4,6 +4,7 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.vdp.app.data.prime.PrimeBaslik
+import com.vdp.app.data.prime.PrimeDetay
 import com.vdp.app.data.prime.PrimeRaf
 import com.vdp.app.data.prime.PrimeRepository
 import com.vdp.app.data.prime.PrimeSession
@@ -14,7 +15,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
-// Prime ekranının durumları
+// Prime ekranının durumu
 sealed interface PrimeDurum {
     data object Giris : PrimeDurum
     data object Yukleniyor : PrimeDurum
@@ -22,7 +23,14 @@ sealed interface PrimeDurum {
     data class Hazir(val raflar: List<PrimeRaf>) : PrimeDurum
 }
 
-// Prime ekranının beyni
+// Detay katmanının durumu
+sealed interface PrimeDetayDurum {
+    data object Yok : PrimeDetayDurum
+    data object Yukleniyor : PrimeDetayDurum
+    data class Hata(val mesaj: String) : PrimeDetayDurum
+    data class Hazir(val detay: PrimeDetay) : PrimeDetayDurum
+}
+
 class PrimeViewModel(uygulama: Application) : AndroidViewModel(uygulama) {
 
     private val _durum = MutableStateFlow<PrimeDurum>(PrimeDurum.Yukleniyor)
@@ -31,7 +39,11 @@ class PrimeViewModel(uygulama: Application) : AndroidViewModel(uygulama) {
     private val _arama = MutableStateFlow<List<PrimeBaslik>>(emptyList())
     val arama: StateFlow<List<PrimeBaslik>> = _arama.asStateFlow()
 
+    private val _detay = MutableStateFlow<PrimeDetayDurum>(PrimeDetayDurum.Yok)
+    val detay: StateFlow<PrimeDetayDurum> = _detay.asStateFlow()
+
     private var aramaIsi: Job? = null
+    private var detayIsi: Job? = null
 
     // Kataloğu yükler; oturum yoksa giriş ekranına düşer
     fun baslat(zorla: Boolean = false) {
@@ -78,6 +90,37 @@ class PrimeViewModel(uygulama: Application) : AndroidViewModel(uygulama) {
         }
     }
 
+    // Arama sonuçlarını temizler
+    fun aramaTemizle() {
+        aramaIsi?.cancel()
+        _arama.value = emptyList()
+    }
+
+    // Detay katmanını açar
+    fun detayAc(kimlik: String) {
+        if (kimlik.isBlank()) return
+        detayIsi?.cancel()
+
+        _detay.value = PrimeDetayDurum.Yukleniyor
+        detayIsi = viewModelScope.launch {
+            when (val sonuc = PrimeRepository.detay(getApplication(), kimlik)) {
+                is PrimeSonuc.Basarili -> _detay.value = PrimeDetayDurum.Hazir(sonuc.veri)
+                is PrimeSonuc.Hata -> _detay.value = PrimeDetayDurum.Hata(sonuc.mesaj)
+                PrimeSonuc.OturumBitti -> {
+                    PrimeSession.temizle(getApplication())
+                    _detay.value = PrimeDetayDurum.Yok
+                    _durum.value = PrimeDurum.Hata("Oturum süresi doldu", oturumBitti = true)
+                }
+            }
+        }
+    }
+
+    // Detay katmanını kapatır
+    fun detayKapat() {
+        detayIsi?.cancel()
+        _detay.value = PrimeDetayDurum.Yok
+    }
+
     // Giriş tamamlandı, katalog yeniden yüklenir
     fun girisBitti() {
         _arama.value = emptyList()
@@ -88,6 +131,7 @@ class PrimeViewModel(uygulama: Application) : AndroidViewModel(uygulama) {
     fun cikis() {
         PrimeSession.temizle(getApplication())
         _arama.value = emptyList()
+        _detay.value = PrimeDetayDurum.Yok
         _durum.value = PrimeDurum.Giris
     }
 }
