@@ -62,10 +62,15 @@ jobs:
         run: |
           {
             echo "## Derleme hatasi"
-            echo "Asagidaki metni kopyalayip asistana yapistir."
+            echo "Bu blogun tamamini kopyalayip asistana yapistir."
             echo ""
+            echo '### Derleyici hatalari'
             echo '```'
-            tail -n 80 build.log || echo "log yok"
+            grep -E '^e: ' build.log | head -n 60 || echo "derleyici hatasi yok"
+            echo '```'
+            echo '### Son satirlar'
+            echo '```'
+            tail -n 30 build.log || echo "log yok"
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 
@@ -79,7 +84,9 @@ jobs:
             git checkout --orphan logs
             git rm -r --cached . -q || true
           fi
-          tail -n 300 build.log > last-error.txt || echo "log yok" > last-error.txt
+          grep -E '^e: ' build.log > last-error.txt || true
+          echo "---" >> last-error.txt
+          tail -n 300 build.log >> last-error.txt || echo "log yok" >> last-error.txt
           git config user.name "vdp-bot"
           git config user.email "bot@vdp.local"
           git add last-error.txt
