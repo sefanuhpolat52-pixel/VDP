@@ -42,14 +42,14 @@ e: file:///home/runner/work/VDP/VDP/app/src/main/java/com/vdp/app/ui/nav/Nav.kt:
 e: file:///home/runner/work/VDP/VDP/app/src/main/java/com/vdp/app/ui/screens/prime/CevrimdisiOynatEkrani.kt:92:14 None of the following candidates is applicable:
 e: file:///home/runner/work/VDP/VDP/app/src/main/java/com/vdp/app/ui/screens/prime/CevrimdisiOynatEkrani.kt:93:14 Unresolved reference 'setMimeType'.
 e: file:///home/runner/work/VDP/VDP/app/src/main/java/com/vdp/app/ui/screens/prime/PrimeAnaEkrani.kt:137:21 No value passed for parameter 'onIndir'.
-e: file:///home/runner/work/VDP/VDP/app/src/main/java/com/vdp/app/ui/screens/prime/PrimeDetayEkrani.kt:239:16 No value passed for parameter 'content'.
-e: file:///home/runner/work/VDP/VDP/app/src/main/java/com/vdp/app/ui/screens/prime/PrimeDetayEkrani.kt:241:13 @Composable invocations can only happen from the context of a @Composable function
-e: file:///home/runner/work/VDP/VDP/app/src/main/java/com/vdp/app/ui/screens/prime/PrimeDetayEkrani.kt:247:11 Only one lambda expression is allowed outside a parenthesized argument list.
-e: file:///home/runner/work/VDP/VDP/app/src/main/java/com/vdp/app/ui/screens/prime/PrimeDetayEkrani.kt:248:13 @Composable invocations can only happen from the context of a @Composable function
-e: file:///home/runner/work/VDP/VDP/app/src/main/java/com/vdp/app/ui/screens/prime/PrimeDetayEkrani.kt:250:39 @Composable invocations can only happen from the context of a @Composable function
-e: file:///home/runner/work/VDP/VDP/app/src/main/java/com/vdp/app/ui/screens/prime/PrimeDetayEkrani.kt:256:17 @Composable invocations can only happen from the context of a @Composable function
-e: file:///home/runner/work/VDP/VDP/app/src/main/java/com/vdp/app/ui/screens/prime/PrimeDetayEkrani.kt:258:43 @Composable invocations can only happen from the context of a @Composable function
 ---
+e: file:///home/runner/work/VDP/VDP/app/src/main/java/com/vdp/app/data/prime/PrimeIndirme.kt:237:46 Unresolved reference 'length'.
+e: file:///home/runner/work/VDP/VDP/app/src/main/java/com/vdp/app/data/prime/PrimeIndirme.kt:237:67 Unresolved reference 'getTrackFormat'.
+e: file:///home/runner/work/VDP/VDP/app/src/main/java/com/vdp/app/data/prime/PrimeIndirme.kt:238:48 Argument type mismatch: actual type is 'androidx.media3.common.TrackSelectionOverride', but 'kotlin.Int' was expected.
+e: file:///home/runner/work/VDP/VDP/app/src/main/java/com/vdp/app/data/prime/PrimeIndirme.kt:238:48 No value passed for parameter 'p1'.
+e: file:///home/runner/work/VDP/VDP/app/src/main/java/com/vdp/app/data/prime/PrimeIndirme.kt:238:76 Unresolved reference 'mediaTrackGroup'.
+e: file:///home/runner/work/VDP/VDP/app/src/main/java/com/vdp/app/data/prime/PrimeIndirme.kt:244:26 Unresolved reference 'mappedTrackGroups'.
+e: file:///home/runner/work/VDP/VDP/app/src/main/java/com/vdp/app/data/prime/PrimeIndirme.kt:245:31 Unresolved reference 'it'.
 e: file:///home/runner/work/VDP/VDP/app/src/main/java/com/vdp/app/data/prime/PrimeIndirme.kt:246:22 Overload resolution ambiguity between candidates:
 fun <T> Iterable<T>.forEach(action: (T) -> Unit): Unit
 fun <K, V> Map<out K, V>.forEach(action: (Map.Entry<K, V>) -> Unit): Unit
@@ -68,14 +68,7 @@ fun setUri(p0: String?): MediaItem.Builder
 fun setUri(p0: Uri?): MediaItem.Builder
 e: file:///home/runner/work/VDP/VDP/app/src/main/java/com/vdp/app/ui/screens/prime/CevrimdisiOynatEkrani.kt:93:14 Unresolved reference 'setMimeType'.
 e: file:///home/runner/work/VDP/VDP/app/src/main/java/com/vdp/app/ui/screens/prime/PrimeAnaEkrani.kt:137:21 No value passed for parameter 'onIndir'.
-e: file:///home/runner/work/VDP/VDP/app/src/main/java/com/vdp/app/ui/screens/prime/PrimeDetayEkrani.kt:239:16 No value passed for parameter 'content'.
-e: file:///home/runner/work/VDP/VDP/app/src/main/java/com/vdp/app/ui/screens/prime/PrimeDetayEkrani.kt:241:13 @Composable invocations can only happen from the context of a @Composable function
-e: file:///home/runner/work/VDP/VDP/app/src/main/java/com/vdp/app/ui/screens/prime/PrimeDetayEkrani.kt:247:11 Only one lambda expression is allowed outside a parenthesized argument list.
-e: file:///home/runner/work/VDP/VDP/app/src/main/java/com/vdp/app/ui/screens/prime/PrimeDetayEkrani.kt:248:13 @Composable invocations can only happen from the context of a @Composable function
-e: file:///home/runner/work/VDP/VDP/app/src/main/java/com/vdp/app/ui/screens/prime/PrimeDetayEkrani.kt:250:39 @Composable invocations can only happen from the context of a @Composable function
-e: file:///home/runner/work/VDP/VDP/app/src/main/java/com/vdp/app/ui/screens/prime/PrimeDetayEkrani.kt:256:17 @Composable invocations can only happen from the context of a @Composable function
-e: file:///home/runner/work/VDP/VDP/app/src/main/java/com/vdp/app/ui/screens/prime/PrimeDetayEkrani.kt:258:43 @Composable invocations can only happen from the context of a @Composable function
-gradle/actions: Writing build results to /home/runner/work/_temp/.gradle-actions/build-results/derle-1798317912894.json
+gradle/actions: Writing build results to /home/runner/work/_temp/.gradle-actions/build-results/derle-1798317948797.json
 
 FAILURE: Build failed with an exception.
 
