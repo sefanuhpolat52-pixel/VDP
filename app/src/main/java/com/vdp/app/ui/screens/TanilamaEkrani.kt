@@ -56,7 +56,6 @@ fun TanilamaEkrani(onGeri: () -> Unit) {
 
     val sonuclar = remember { mutableStateMapOf<String, TaniSonuc>() }
     var calisiyor by remember { mutableStateOf(false) }
-    var sira by remember { mutableStateOf<String?>(null) }
 
     fun tek(kimlik: String) {
         if (calisiyor) return
@@ -73,11 +72,9 @@ fun TanilamaEkrani(onGeri: () -> Unit) {
         kapsam.launch {
             calisiyor = true
             for (adim in Tani.adimlar) {
-                sira = adim.kimlik
                 sonuclar[adim.kimlik] = TaniSonuc(TaniDurum.Calisiyor, "Çalışıyor")
                 sonuclar[adim.kimlik] = Tani.calistir(context, adim.kimlik)
             }
-            sira = null
             calisiyor = false
         }
     }
