@@ -19,6 +19,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -40,7 +41,6 @@ import com.vdp.app.data.prime.PrimeBolum
 import com.vdp.app.data.prime.PrimeDetay
 import com.vdp.app.ui.theme.Aralik
 import com.vdp.app.ui.theme.Vdp
-import androidx.compose.material.icons.filled.Download
 
 // Başlık detayı: özet, sezonlar ve bölümler
 @Composable
@@ -152,19 +152,28 @@ private fun Icerik(
                         )
                     }
                     Spacer(Modifier.height(Aralik.m))
-                    Button(
-                        onClick = { onOynat(detay.baslik.kimlik, detay.baslik.ad) },
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = Platform.PRIME.renk
-                        )
-                    ) {
-                        Icon(
-                            Icons.Filled.PlayArrow,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(Modifier.width(Aralik.s))
-                        Text("Oynat")
+                    Row(horizontalArrangement = Arrangement.spacedBy(Aralik.s)) {
+                        Button(
+                            onClick = { onOynat(detay.baslik.kimlik, detay.baslik.ad) },
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = Platform.PRIME.renk
+                            )
+                        ) {
+                            Icon(
+                                Icons.Filled.PlayArrow,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(Modifier.width(Aralik.s))
+                            Text("Oynat")
+                        }
+                        IconButton(onClick = { onIndir(detay.baslik.kimlik, detay.baslik.ad) }) {
+                            Icon(
+                                Icons.Filled.Download,
+                                contentDescription = "İndir",
+                                tint = Vdp.Metin
+                            )
+                        }
                     }
                 }
             }
@@ -236,15 +245,7 @@ private fun Satir(
             )
         }
         Spacer(Modifier.width(Aralik.m))
-        Column(modifier = Modifier.weight(1f)) 
-        IconButton(onClick = { onIndir(bolum.kimlik, bolum.ad) }) {
-            Icon(
-                Icons.Filled.Download,
-                contentDescription = "İndir",
-                tint = Vdp.Soluk,
-                modifier = Modifier.size(18.dp)
-            )
-        } {
+        Column(modifier = Modifier.weight(1f)) {
             Text(
                 bolum.ad,
                 style = MaterialTheme.typography.bodyMedium,
@@ -259,6 +260,14 @@ private fun Satir(
                     color = Vdp.Soluk
                 )
             }
+        }
+        IconButton(onClick = { onIndir(bolum.kimlik, bolum.ad) }) {
+            Icon(
+                Icons.Filled.Download,
+                contentDescription = "İndir",
+                tint = Vdp.Soluk,
+                modifier = Modifier.size(18.dp)
+            )
         }
     }
 }
