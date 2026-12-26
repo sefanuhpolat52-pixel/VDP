@@ -18,6 +18,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -25,6 +26,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -34,18 +36,18 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.vdp.app.data.model.Platform
 import com.vdp.app.data.prime.PrimeAltyazi
 import com.vdp.app.data.prime.PrimeIndirmeYoneticisi
 import com.vdp.app.data.prime.PrimeKaynak
 import com.vdp.app.data.prime.PrimeRepository
-import com.vdp.app.data.prime.PrimeSes
 import com.vdp.app.data.prime.PrimeSonuc
 import com.vdp.app.ui.theme.Aralik
 import com.vdp.app.ui.theme.Vdp
 
-// Kalite, ses ve altyazı seçimi; gerçek kaynak bilgisinden beslenir
+// Ses ve altyazı seçimi; gerçek kaynak bilgisinden beslenir
 @Composable
 fun PrimeIndirmeMenusuEkrani(kimlik: String, baslik: String, onGeri: () -> Unit) {
     val context = LocalContext.current
@@ -95,7 +97,8 @@ fun PrimeIndirmeMenusuEkrani(kimlik: String, baslik: String, onGeri: () -> Unit)
                         baslik,
                         style = MaterialTheme.typography.bodySmall,
                         color = Vdp.Soluk,
-                        maxLines = 1
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }
@@ -159,9 +162,7 @@ fun PrimeIndirmeMenusuEkrani(kimlik: String, baslik: String, onGeri: () -> Unit)
                 Secenekler(
                     etiketler = if (veri.sesler.isEmpty()) listOf("Varsayılan") else veri.sesler.map { it.ad },
                     secili = if (veri.sesler.isEmpty()) "Varsayılan" else veri.sesler.firstOrNull { it.dil == seciliSes }?.ad,
-                    onSec = { ad ->
-                        seciliSes = veri.sesler.firstOrNull { it.ad == ad }?.dil
-                    }
+                    onSec = { ad -> seciliSes = veri.sesler.firstOrNull { it.ad == ad }?.dil }
                 )
             }
 
@@ -178,9 +179,7 @@ fun PrimeIndirmeMenusuEkrani(kimlik: String, baslik: String, onGeri: () -> Unit)
                 Secenekler(
                     etiketler = listOf("Yok") + veri.altyazilar.map { it.ad },
                     secili = seciliAltyazi?.ad ?: "Yok",
-                    onSec = { ad ->
-                        seciliAltyazi = veri.altyazilar.firstOrNull { it.ad == ad }
-                    }
+                    onSec = { ad -> seciliAltyazi = veri.altyazilar.firstOrNull { it.ad == ad } }
                 )
             }
 
@@ -223,14 +222,12 @@ fun PrimeIndirmeMenusuEkrani(kimlik: String, baslik: String, onGeri: () -> Unit)
     }
 
     if (eklenen) {
-        androidx.compose.material3.AlertDialog(
+        AlertDialog(
             onDismissRequest = { eklenen = false; onGeri() },
             title = { Text("Kuyruğa eklendi") },
             text = { Text("İndirme arka planda sürer, Kuyruk ekranından izleyebilirsin.") },
             confirmButton = {
-                androidx.compose.material3.TextButton(onClick = { eklenen = false; onGeri() }) {
-                    Text("Tamam")
-                }
+                TextButton(onClick = { eklenen = false; onGeri() }) { Text("Tamam") }
             }
         )
     }
