@@ -57,6 +57,18 @@ jobs:
           name: v0.1.${{ github.run_number }}
           files: app/build/outputs/apk/release/*.apk
 
+      - name: Hata ozeti
+        if: failure()
+        run: |
+          {
+            echo "## Derleme hatasi"
+            echo "Asagidaki metni kopyalayip asistana yapistir."
+            echo ""
+            echo '```'
+            tail -n 80 build.log || echo "log yok"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
       - name: Hatayi logs dalina yaz
         if: failure()
         run: |
