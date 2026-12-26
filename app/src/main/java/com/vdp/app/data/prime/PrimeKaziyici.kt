@@ -94,6 +94,63 @@ class PrimeKaziyici {
   return JSON.stringify(cikti);
 })()"""
 
+        // Detay sayfasından başlık, özet ve bölümleri toplar
+        const val DETAY_BETIGI = """(function(){
+  function metin(secici){
+    var d = document.querySelector(secici);
+    if (!d) return '';
+    return ((d.getAttribute('content') || d.textContent) || '').trim();
+  }
+  var kimlik = (location.pathname.match(/\/detail\/([A-Za-z0-9]{8,})/) || [])[1] || '';
+  var ad = metin('h1');
+  if (!ad) ad = metin('meta[property="og:title"]');
+  var ozet = metin('meta[name="description"]');
+  if (!ozet) ozet = metin('meta[property="og:description"]');
+  var kapak = metin('meta[property="og:image"]');
+
+  var bolumler = [];
+  var gorulen = {};
+  var kapsam = document.querySelectorAll('[data-testid*=episode] a[href*="/detail/"]');
+  if (kapsam.length === 0) kapsam = document.querySelectorAll('a[href*="/detail/"]');
+
+  for (var i = 0; i < kapsam.length; i++) {
+    var a = kapsam[i];
+    var m = (a.getAttribute('href') || '').match(/\/detail\/([A-Za-z0-9]{8,})/);
+    if (!m) continue;
+    var k = m[1];
+    if (k === kimlik || gorulen[k]) continue;
+    var etiket = (a.getAttribute('aria-label') || '').trim();
+    var yazi = (a.textContent || '').trim();
+    var bas = etiket || yazi;
+    if (!bas || bas.length > 140) continue;
+    gorulen[k] = 1;
+    var sezon = 1;
+    var no = bolumler.length + 1;
+    var desen = bas.match(/(\d+)\s*\.?\s*[Ss]ezon\D{0,4}(\d+)/);
+    if (desen) {
+      sezon = parseInt(desen[1], 10);
+      no = parseInt(desen[2], 10);
+    } else {
+      var sade = bas.match(/^(\d+)\s*[\.\-]/);
+      if (sade) no = parseInt(sade[1], 10);
+    }
+    bolumler.push({
+      kimlik: k,
+      sezon: sezon,
+      no: no,
+      ad: bas.substring(0, 120),
+      sure: ''
+    });
+  }
+
+  if (!ad) return JSON.stringify([]);
+  return JSON.stringify([{
+    baslik: { kimlik: kimlik, ad: ad.substring(0, 160), kapak: kapak, yil: '', tur: '' },
+    ozet: ozet.substring(0, 1500),
+    bolumler: bolumler
+  }]);
+})()"""
+
         // Hata durumunu ortak sonuca çevirir
         fun hata(ham: Ham.Hata): PrimeSonuc<Nothing> =
             if (ham.oturum) PrimeSonuc.OturumBitti else PrimeSonuc.Hata(ham.mesaj)
