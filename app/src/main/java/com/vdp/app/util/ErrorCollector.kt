@@ -14,8 +14,11 @@ object ErrorCollector {
 
     fun kur(context: Context) {
         val onceki = Thread.getDefaultUncaughtExceptionHandler()
-        Thread.setDefaultUncaughtExceptionHandler { is parcacik, hata ->
-            kaydet(context, "${hata.javaClass.simpleName}: ${hata.message}\n${hata.stackTraceToString()}")
+        Thread.setDefaultUncaughtExceptionHandler { parcacik, hata ->
+            kaydet(
+                context,
+                "${hata.javaClass.simpleName}: ${hata.message}\n${hata.stackTraceToString()}"
+            )
             onceki?.uncaughtException(parcacik, hata)
         }
     }
