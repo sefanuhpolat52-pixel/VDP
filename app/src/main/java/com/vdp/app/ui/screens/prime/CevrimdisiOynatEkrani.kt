@@ -1,6 +1,7 @@
 package com.vdp.app.ui.screens.prime
 
 import android.net.Uri
+import android.util.Base64
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -29,6 +30,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.media3.common.C
@@ -78,7 +80,7 @@ fun CevrimdisiOynatEkrani(kimlik: String, onKapat: () -> Unit) {
             .setUpstreamDataSourceFactory(PrimeIndirmeDeposu.httpFabrika(context))
             .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
 
-        val anahtar = veri.anahtar?.let { android.util.Base64.decode(it, android.util.Base64.NO_WRAP) }
+        val anahtar = veri.anahtar?.let { Base64.decode(it, Base64.NO_WRAP) }
 
         val drm = MediaItem.DrmConfiguration.Builder(C.WIDEVINE_UUID)
             .setLicenseUri(veri.lisans)
@@ -132,7 +134,8 @@ fun CevrimdisiOynatEkrani(kimlik: String, onKapat: () -> Unit) {
                 style = MaterialTheme.typography.bodyMedium,
                 color = Color.White,
                 modifier = Modifier.weight(1f),
-                maxLines = 1
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
         }
 
