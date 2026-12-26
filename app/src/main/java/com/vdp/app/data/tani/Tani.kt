@@ -233,20 +233,14 @@ object Tani {
                 override fun onPlaybackStateChanged(durum: Int) {
                     if (durum == Player.STATE_READY && !hazir.isCompleted) {
                         val konum = oynatici.currentPosition
-                        hazir.complete(
-                            TaniSonuc(TaniDurum.Gecti, "Oynatma hazır", "Konum $konum ms")
-                        )
+                        hazir.complete(TaniSonuc(TaniDurum.Gecti, "Oynatma hazır", "Konum $konum ms"))
                     }
                 }
 
                 override fun onPlayerError(kusur: PlaybackException) {
                     if (!hazir.isCompleted) {
                         hazir.complete(
-                            TaniSonuc(
-                                TaniDurum.Kaldi,
-                                "Oynatıcı hatası: ${kusur.errorCodeName}",
-                                kusur.message ?: ""
-                            )
+                            TaniSonuc(TaniDurum.Kaldi, "Oynatıcı hatası: ${kusur.errorCodeName}", kusur.message ?: "")
                         )
                     }
                 }
