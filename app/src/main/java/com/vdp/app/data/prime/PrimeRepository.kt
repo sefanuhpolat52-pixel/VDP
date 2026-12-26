@@ -24,10 +24,11 @@ object PrimeRepository {
     }
 
     // Dizideki her öğe dönüştürülür, boşlar atlanır
-    private fun <T> JSONArray.oku(donusum: (JSONObject) -> T?): List<T> {
+    private fun <T> JSONArray?.oku(donusum: (JSONObject) -> T?): List<T> {
+        val dizi = this ?: return emptyList()
         val sonuc = mutableListOf<T>()
-        for (i in 0 until length()) {
-            val oge = optJSONObject(i) ?: continue
+        for (i in 0 until dizi.length()) {
+            val oge = dizi.optJSONObject(i) ?: continue
             donusum(oge)?.let { sonuc.add(it) }
         }
         return sonuc
@@ -72,5 +73,22 @@ object PrimeRepository {
             }
         }
         return if (ogeler.isEmpty()) PrimeSonuc.Hata("Sonuç bulunamadı") else PrimeSonuc.Basarili(ogeler)
+    }
+
+    // Başlık detayı: özet ve bölümler
+    suspend fun detay(context: Context, kimlik: String): PrimeSonuc<PrimeDetay> {
+        if (!PrimeSession.varMi(context)) return PrimeSonuc.OturumBitti
+
+        val adresler = listOf("https://www.primevideo.com/detail/$kimlik")
+        val ham = kaziyici.cek(context, adresler, PrimeKaziyici.DETAY_BETIGI)
+        if (ham is PrimeKaziyici.Ham.Hata) return PrimeKaziyici.hata(ham)
+
+        val govde = metinListesi((ham as PrimeKaziyici.Ham.Basarili).json).optJSONObject(0)
+            ?: return PrimeSonuc.Hata("Detay okunamadı")
+        val baslik = govde.optJSONObject("baslik")?.baslikOku()
+            ?: return PrimeSonuc.Hata("Başlık bilgisi bulunamadı")
+
+        val bolumler = govde.optJSONArray("bolumler").oku { it.bolumOku() }
+        return PrimeSonuc.Basarili(PrimeDetay(baslik, govde.optString("ozet"), emptyList(), bolumler))
     }
 }
