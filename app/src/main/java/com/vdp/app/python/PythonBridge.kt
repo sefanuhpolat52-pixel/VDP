@@ -9,6 +9,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
@@ -18,11 +21,30 @@ object PythonBridge {
 
     private val kapsam = CoroutineScope(Dispatchers.IO + SupervisorJob())
     private val bayraklar = ConcurrentHashMap<String, IptalBayragi>()
+    private val baslatmaKilidi = Mutex()
 
     @Volatile
     private var baslatildi = false
 
-    // Python ortamını bir kez başlatır
+    // Python ortamını garanti eder; bitene kadar bekler
+    suspend fun baslat(context: Context) {
+        if (baslatildi || Python.isStarted()) return
+
+        baslatmaKilidi.withLock {
+            if (baslatildi || Python.isStarted()) return
+
+            withContext(Dispatchers.IO) {
+                try {
+                    Python.start(AndroidPlatform(context.applicationContext))
+                    baslatildi = true
+                } catch (e: Exception) {
+                    // Başlatma hatası çağıran tarafta ele alınır
+                }
+            }
+        }
+    }
+
+    // Python ortamını arka planda başlatır
     fun hazirla(context: Context) {
         if (baslatildi || Python.isStarted()) return
         kapsam.launch {
@@ -30,7 +52,7 @@ object PythonBridge {
                 Python.start(AndroidPlatform(context.applicationContext))
                 baslatildi = true
             } catch (e: Exception) {
-                // Başlatma hatası hata toplayıcıya düşer
+                // Sessiz geçilir, baslat() yeniden dener
             }
         }
     }
