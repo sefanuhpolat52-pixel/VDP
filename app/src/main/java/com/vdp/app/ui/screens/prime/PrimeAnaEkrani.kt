@@ -5,6 +5,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -32,6 +33,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -57,6 +59,8 @@ fun PrimeAnaEkrani(onBaslikSec: (String) -> Unit, vm: PrimeViewModel = viewModel
     val aramaSonuc by vm.arama.collectAsStateWithLifecycle()
     val detayDurum by vm.detay.collectAsStateWithLifecycle()
     var aramaMetni by rememberSaveable { mutableStateOf("") }
+    var oynatKimlik by remember { mutableStateOf<String?>(null) }
+    var oynatAd by remember { mutableStateOf("") }
 
     LaunchedEffect(Unit) { vm.baslat() }
 
@@ -140,7 +144,25 @@ fun PrimeAnaEkrani(onBaslikSec: (String) -> Unit, vm: PrimeViewModel = viewModel
                 PrimeDetayEkrani(
                     durum = detayDurum,
                     onKapat = { vm.detayKapat() },
-                    onBolumSec = { }
+                    onOynat = { kimlik, ad ->
+                        oynatAd = ad
+                        oynatKimlik = kimlik
+                    }
+                )
+            }
+        }
+
+        val kimlik = oynatKimlik
+        if (kimlik != null) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Vdp.Zemin)
+            ) {
+                PrimeOynaticiEkrani(
+                    kimlik = kimlik,
+                    baslik = oynatAd,
+                    onKapat = { oynatKimlik = null }
                 )
             }
         }
@@ -215,7 +237,7 @@ private fun Katalog(
                 }
                 item {
                     LazyRow(
-                        contentPadding = androidx.compose.foundation.layout.PaddingValues(
+                        contentPadding = PaddingValues(
                             start = Aralik.l,
                             end = Aralik.l
                         ),
