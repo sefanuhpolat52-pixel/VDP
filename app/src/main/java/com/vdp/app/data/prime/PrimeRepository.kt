@@ -1,8 +1,12 @@
 package com.vdp.app.data.prime
 
 import android.content.Context
+import com.vdp.app.python.PythonBridge
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
 import org.json.JSONObject
+import kotlin.coroutines.resume
 
 // Prime çağrısının sonucu
 sealed interface PrimeSonuc<out T> {
@@ -12,9 +16,20 @@ sealed interface PrimeSonuc<out T> {
 }
 
 // Prime kataloğu; sayfalar görünmez WebView ile kazınır
+// Oynatma kaynağı Python tarafından çözülür
 object PrimeRepository {
 
     private val kaziyici = PrimeKaziyici()
+
+    // Python çağrısının sonucu
+    private sealed interface PySonuc {
+        data class Veri(val json: JSONObject?) : PySonuc
+        data object Oturum : PySonuc
+        data class Hata(val mesaj: String) : PySonuc
+    }
+
+    // Python görevi en fazla bu kadar sürer
+    private const val PY_SINIR = 45_000L
 
     // Metni güvenli biçimde JSON dizisine çevirir
     private fun metinListesi(metin: String): JSONArray = try {
@@ -91,4 +106,72 @@ object PrimeRepository {
         val bolumler = govde.optJSONArray("bolumler").oku { it.bolumOku() }
         return PrimeSonuc.Basarili(PrimeDetay(baslik, govde.optString("ozet"), emptyList(), bolumler))
     }
+
+    // Oynatma kaynağı: MPD, lisans adresi, ses ve altyazılar
+    suspend fun kaynak(context: Context, kimlik: String): PrimeSonuc<PrimeKaynak> {
+        if (kimlik.isBlank()) return PrimeSonuc.Hata("Kimlik boş")
+        if (!PrimeSession.varMi(context)) return PrimeSonuc.OturumBitti
+
+        val cerez = PrimeSession.cerez(context) ?: return PrimeSonuc.OturumBitti
+        PythonBridge.baslat(context)
+
+        val argumanlar = mapOf(
+            "kimlik" to kimlik,
+            "cerez" to cerez,
+            "ua" to PrimeSession.MASAUSTU_UA
+        )
+
+        val sonuc = withTimeoutOrNull(PY_SINIR) { pyCagir("kaynak", argumanlar) }
+            ?: return PrimeSonuc.Hata("Kaynak isteği zaman aşımına uğradı")
+
+        return when (sonuc) {
+            PySonuc.Oturum -> PrimeSonuc.OturumBitti
+            is PySonuc.Hata -> PrimeSonuc.Hata(sonuc.mesaj)
+            is PySonuc.Veri -> {
+                val veri = sonuc.json ?: return PrimeSonuc.Hata("Kaynak boş döndü")
+                val mpd = veri.optString("mpd")
+                if (mpd.isBlank()) return PrimeSonuc.Hata("MPD adresi yanıtta yok")
+
+                PrimeSonuc.Basarili(
+                    PrimeKaynak(
+                        mpd = mpd,
+                        lisans = veri.optString("lisans"),
+                        pssh = veri.optString("pssh"),
+                        sesler = veri.optJSONArray("sesler").oku { it.sesOku() },
+                        altyazilar = veri.optJSONArray("altyazilar").oku { it.altyaziOku() }
+                    )
+                )
+            }
+        }
+    }
+
+    // Python görevini çalıştırır, ilk sonuç olayında döner
+    private suspend fun pyCagir(gorev: String, argumanlar: Map<String, String>): PySonuc =
+        suspendCancellableCoroutine { islem ->
+            var kimlik: String? = null
+
+            kimlik = PythonBridge.calistir("prime", gorev, argumanlar) { satir ->
+                val olay = try {
+                    JSONObject(satir)
+                } catch (_: Exception) {
+                    return@calistir
+                }
+
+                when (olay.optString("tur")) {
+                    "bitti" -> if (islem.isActive) {
+                        islem.resume(PySonuc.Veri(olay.optJSONObject("veri")))
+                    }
+
+                    "oturum_bitti" -> if (islem.isActive) islem.resume(PySonuc.Oturum)
+
+                    "hata" -> if (islem.isActive) {
+                        islem.resume(PySonuc.Hata(olay.optString("mesaj").ifBlank { "Bilinmeyen hata" }))
+                    }
+
+                    else -> Unit
+                }
+            }
+
+            islem.invokeOnCancellation { kimlik?.let { PythonBridge.iptal(it) } }
+        }
 }
