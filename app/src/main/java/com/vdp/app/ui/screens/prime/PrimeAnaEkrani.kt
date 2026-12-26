@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -47,14 +48,18 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import coil.compose.AsyncImage
 import com.vdp.app.data.model.Platform
 import com.vdp.app.data.prime.PrimeBaslik
-import com.vdp.app.data.prime.PrimeGirisWeb
 import com.vdp.app.data.prime.PrimeRaf
 import com.vdp.app.ui.theme.Aralik
 import com.vdp.app.ui.theme.Vdp
 
 // Prime ana sayfası: giriş kontrolü ve katalog
 @Composable
-fun PrimeAnaEkrani(onBaslikSec: (String) -> Unit, vm: PrimeViewModel = viewModel()) {
+fun PrimeAnaEkrani(
+    onBaslikSec: (String) -> Unit,
+    onIndir: (String, String) -> Unit,
+    onTani: () -> Unit,
+    vm: PrimeViewModel = viewModel()
+) {
     val durum by vm.durum.collectAsStateWithLifecycle()
     val aramaSonuc by vm.arama.collectAsStateWithLifecycle()
     val detayDurum by vm.detay.collectAsStateWithLifecycle()
@@ -113,6 +118,7 @@ fun PrimeAnaEkrani(onBaslikSec: (String) -> Unit, vm: PrimeViewModel = viewModel
                 raflar = anlik.raflar,
                 aramaSonuc = aramaSonuc,
                 aramaMetni = aramaMetni,
+                onTani = onTani,
                 onArama = { metin ->
                     aramaMetni = metin
                     vm.ara(metin)
@@ -137,7 +143,8 @@ fun PrimeAnaEkrani(onBaslikSec: (String) -> Unit, vm: PrimeViewModel = viewModel
                     onOynat = { kimlik, ad ->
                         oynatAd = ad
                         oynatKimlik = kimlik
-                    }
+                    },
+                    onIndir = { kimlik, ad -> onIndir(kimlik, ad) }
                 )
             }
         }
@@ -159,17 +166,33 @@ fun PrimeAnaEkrani(onBaslikSec: (String) -> Unit, vm: PrimeViewModel = viewModel
     }
 }
 
-// Katalog gövdesi: arama kutusu, raflar veya arama sonuçları
+// Katalog gövdesi: başlık, arama kutusu, raflar veya arama sonuçları
 @Composable
 private fun Katalog(
     raflar: List<PrimeRaf>,
     aramaSonuc: List<PrimeBaslik>,
     aramaMetni: String,
+    onTani: () -> Unit,
     onArama: (String) -> Unit,
     onAramaTemizle: () -> Unit,
     onSec: (String) -> Unit
 ) {
     Column(modifier = Modifier.fillMaxSize()) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = Aralik.l, top = Aralik.s),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                "Prime Video",
+                style = MaterialTheme.typography.titleSmall,
+                color = Vdp.Metin,
+                modifier = Modifier.weight(1f)
+            )
+            TextButton(onClick = onTani) { Text("Tanılama", color = Vdp.Soluk) }
+        }
+
         OutlinedTextField(
             value = aramaMetni,
             onValueChange = onArama,
@@ -227,10 +250,7 @@ private fun Katalog(
                 }
                 item {
                     LazyRow(
-                        contentPadding = PaddingValues(
-                            start = Aralik.l,
-                            end = Aralik.l
-                        ),
+                        contentPadding = PaddingValues(start = Aralik.l, end = Aralik.l),
                         horizontalArrangement = Arrangement.spacedBy(Aralik.s)
                     ) {
                         items(raf.ogeler) { oge ->
