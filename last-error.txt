@@ -50,10 +50,12 @@ e: file:///home/runner/work/VDP/VDP/app/src/main/java/com/vdp/app/ui/screens/pri
 e: file:///home/runner/work/VDP/VDP/app/src/main/java/com/vdp/app/ui/screens/prime/PrimeDetayEkrani.kt:256:17 @Composable invocations can only happen from the context of a @Composable function
 e: file:///home/runner/work/VDP/VDP/app/src/main/java/com/vdp/app/ui/screens/prime/PrimeDetayEkrani.kt:258:43 @Composable invocations can only happen from the context of a @Composable function
 ---
+> Task :app:checkReleaseDuplicateClasses
+> Task :app:mergeReleaseStartupProfile
+> Task :app:mergeReleaseArtProfile
 > Task :app:mergeReleaseShaders
 > Task :app:compileReleaseShaders NO-SOURCE
 > Task :app:generateReleaseAssets UP-TO-DATE
-> Task :app:checkReleaseDuplicateClasses
 
 > Task :app:stripReleaseDebugSymbols
 Unable to strip the following libraries, packaging them as they are: libandroidx.graphics.path.so, libchaquopy_java.so, libcrypto_chaquopy.so, libcrypto_python.so, libpython3.11.so, libsqlite3_chaquopy.so, libsqlite3_python.so, libssl_chaquopy.so, libssl_python.so.
@@ -75,7 +77,7 @@ Unable to strip the following libraries, packaging them as they are: libandroidx
 > Task :app:writeReleaseSigningConfigVersions
 > Task :app:kspReleaseKotlin
 
-> Task :app:compileReleaseKotlin
+> Task :app:compileReleaseKotlin FAILED
 e: file:///home/runner/work/VDP/VDP/app/src/main/java/com/vdp/app/data/prime/PrimeIndirme.kt:25:44 Unresolved reference 'NoOpScheduler'.
 e: file:///home/runner/work/VDP/VDP/app/src/main/java/com/vdp/app/data/prime/PrimeIndirme.kt:76:23 Unresolved reference 'Factory'.
 e: file:///home/runner/work/VDP/VDP/app/src/main/java/com/vdp/app/data/prime/PrimeIndirme.kt:80:17 Unresolved reference 'NoOpScheduler'.
@@ -131,9 +133,7 @@ e: file:///home/runner/work/VDP/VDP/app/src/main/java/com/vdp/app/ui/screens/pri
 e: file:///home/runner/work/VDP/VDP/app/src/main/java/com/vdp/app/ui/screens/prime/PrimeDetayEkrani.kt:250:39 @Composable invocations can only happen from the context of a @Composable function
 e: file:///home/runner/work/VDP/VDP/app/src/main/java/com/vdp/app/ui/screens/prime/PrimeDetayEkrani.kt:256:17 @Composable invocations can only happen from the context of a @Composable function
 e: file:///home/runner/work/VDP/VDP/app/src/main/java/com/vdp/app/ui/screens/prime/PrimeDetayEkrani.kt:258:43 @Composable invocations can only happen from the context of a @Composable function
-
-> Task :app:compileReleaseKotlin FAILED
-gradle/actions: Writing build results to /home/runner/work/_temp/.gradle-actions/build-results/derle-1798317754029.json
+gradle/actions: Writing build results to /home/runner/work/_temp/.gradle-actions/build-results/derle-1798317820210.json
 
 FAILURE: Build failed with an exception.
 
@@ -348,5 +348,5 @@ You can use '--warning-mode all' to show the individual deprecation warnings and
 
 For more on this, please refer to https://docs.gradle.org/8.9/userguide/command_line_interface.html#sec:command_line_warnings in the Gradle documentation.
 
-BUILD FAILED in 32s
+BUILD FAILED in 50s
 44 actionable tasks: 30 executed, 14 from cache
