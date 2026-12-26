@@ -1,5 +1,3 @@
-import java.util.Properties
-
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
@@ -29,19 +27,6 @@ android {
         // Sadece 64 bit kol desteği
         ndk {
             abiFilters += "arm64-v8a"
-        }
-
-        // Gömülü Python ortamı ve paketleri
-        python {
-            version = "3.11"
-            pip {
-                install("requests")
-                install("httpx")
-                install("pywidevine")
-                install("yt-dlp")
-                install("cryptography")
-                install("pycryptodomex")
-            }
         }
     }
 
@@ -94,6 +79,21 @@ android {
         }
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
+        }
+    }
+}
+
+// Gömülü Python ortamı ve paketleri
+chaquopy {
+    defaultConfig {
+        version = "3.11"
+        pip {
+            install("requests")
+            install("httpx")
+            install("pywidevine")
+            install("yt-dlp")
+            install("cryptography")
+            install("pycryptodomex")
         }
     }
 }
