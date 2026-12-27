@@ -17,10 +17,10 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
 // Prime ekranının durumu
+// Site varsayılandır; katalog yalnızca istendiğinde denenir
 sealed interface PrimeDurum {
-    data class Giris(val mesaj: String? = null) : PrimeDurum
+    data object Site : PrimeDurum
     data object Yukleniyor : PrimeDurum
-    data class Hata(val mesaj: String) : PrimeDurum
     data class Hazir(val raflar: List<PrimeRaf>) : PrimeDurum
 }
 
@@ -34,15 +34,20 @@ sealed interface PrimeDetayDurum {
 
 class PrimeViewModel(uygulama: Application) : AndroidViewModel(uygulama) {
 
-    // Onaylı oturum varsa doğrudan yüklemeye geçilir, yoksa giriş ekranı açılır
+    // Yalnızca daha önce katalogla doğrulanmış oturum varsa doğrudan yüklemeye geçilir
+    // Doğrulanmamış her durumda site açılır; katalog yazısı ekrana basılmaz
     private val _durum = MutableStateFlow<PrimeDurum>(
-        if (PrimeSession.varMi(uygulama) && PrimeSession.onayli(uygulama)) {
+        if (PrimeSession.onayli(uygulama) && PrimeSession.varMi(uygulama)) {
             PrimeDurum.Yukleniyor
         } else {
-            PrimeDurum.Giris()
+            PrimeDurum.Site
         }
     )
     val durum: StateFlow<PrimeDurum> = _durum.asStateFlow()
+
+    // Site ekranında gösterilen tek satırlık sebep
+    private val _siteMesaji = MutableStateFlow<String?>(null)
+    val siteMesaji: StateFlow<String?> = _siteMesaji.asStateFlow()
 
     private val _arama = MutableStateFlow<List<PrimeBaslik>>(emptyList())
     val arama: StateFlow<List<PrimeBaslik>> = _arama.asStateFlow()
@@ -54,61 +59,64 @@ class PrimeViewModel(uygulama: Application) : AndroidViewModel(uygulama) {
     private var detayIsi: Job? = null
     private var katalogIsi: Job? = null
 
-    // Katalog yüklemesini başlatır
-    // Yalnızca ilk açılışta ya da zorlanınca çalışır; giriş ekranında kendiliğinden yükleme olmaz
+    // Sadece durum zaten yükleme ise ya da zorlanırsa çalışır
     fun baslat(zorla: Boolean = false) {
-        val context = getApplication<Application>()
-
         if (!zorla && _durum.value !is PrimeDurum.Yukleniyor) return
-
-        if (!PrimeSession.varMi(context) || !PrimeSession.onayli(context)) {
-            _durum.value = PrimeDurum.Giris()
-            return
-        }
         if (katalogIsi?.isActive == true) return
 
-        katalogIsi = viewModelScope.launch { yukle(context) }
+        katalogIsi = viewModelScope.launch { yukle(getApplication()) }
     }
 
-    // Girişi doğrular; katalog açılmadan katalog ekranına geçilmez
-    fun girisDogrula() {
+    // "Uygulama görünümü" düğmesi: çerezleri alır ve kataloğu dener
+    // Doğrulayıcı tek şey bu denemedir; çerez tahmini kapı değildir
+    fun uygulamayaGec() {
         val context = getApplication<Application>()
         val harita = PrimeSession.topla(context)
-        val metin = harita.entries.joinToString("; ") { "${it.key}=${it.value}" }
 
-        if (!PrimeSession.girisVarMi(metin)) {
-            _durum.value = PrimeDurum.Giris(
-                "Giriş henüz algılanmadı. Hesabına girdikten sonra tekrar dene."
-            )
+        if (harita.isEmpty()) {
+            _siteMesaji.value = "Önce Prime'a giriş yap, sonra tekrar dene."
             return
         }
 
         PrimeSession.kaydet(context, harita)
+        _siteMesaji.value = null
+
         katalogIsi?.cancel()
         katalogIsi = viewModelScope.launch { yukle(context) }
     }
 
-    // Katalog yükleme işi; başarısızlıkta oturum silinmez
+    // Siteye dön, sebep gösterme
+    fun siteyeDon() {
+        katalogIsi?.cancel()
+        _siteMesaji.value = null
+        _durum.value = PrimeDurum.Site
+    }
+
+    // Siteye dön ve sebebi yaz
+    private fun siteyeDon(mesaj: String) {
+        _siteMesaji.value = mesaj
+        _durum.value = PrimeDurum.Site
+    }
+
+    // Katalog denemesi; başarısızlıkta oturum silinmez, siteye dönülür
     private suspend fun yukle(context: Context) {
         _durum.value = PrimeDurum.Yukleniyor
 
         when (val sonuc = PrimeRepository.anaRaflar(context)) {
             is PrimeSonuc.Basarili -> {
                 if (sonuc.veri.isEmpty()) {
-                    _durum.value = PrimeDurum.Giris("Katalog boş döndü. Tekrar dene.")
+                    siteyeDon("Katalog boş döndü. Site açık, tekrar dene.")
                 } else {
                     PrimeSession.onayla(context)
                     _durum.value = PrimeDurum.Hazir(sonuc.veri)
                 }
             }
 
-            is PrimeSonuc.Hata -> _durum.value = PrimeDurum.Hata(sonuc.mesaj)
+            is PrimeSonuc.Hata -> siteyeDon(sonuc.mesaj)
 
-            PrimeSonuc.OturumBitti -> {
-                // Tarayıcı çerezleri korunur, sadece kayıt ve onay düşürülür
-                PrimeSession.kaydiSil(context)
-                _durum.value = PrimeDurum.Giris("Oturum doğrulanamadı, yeniden giriş yap.")
-            }
+            PrimeSonuc.OturumBitti -> siteyeDon(
+                "Katalog açılmadı. Site açık, girişini kontrol edip tekrar dene."
+            )
         }
     }
 
@@ -145,9 +153,8 @@ class PrimeViewModel(uygulama: Application) : AndroidViewModel(uygulama) {
                 is PrimeSonuc.Basarili -> _detay.value = PrimeDetayDurum.Hazir(sonuc.veri)
                 is PrimeSonuc.Hata -> _detay.value = PrimeDetayDurum.Hata(sonuc.mesaj)
                 PrimeSonuc.OturumBitti -> {
-                    PrimeSession.kaydiSil(getApplication())
                     _detay.value = PrimeDetayDurum.Yok
-                    _durum.value = PrimeDurum.Giris("Oturum doğrulanamadı, yeniden giriş yap.")
+                    siteyeDon("Oturum doğrulanamadı. Site açık, girişini kontrol et.")
                 }
             }
         }
@@ -168,6 +175,7 @@ class PrimeViewModel(uygulama: Application) : AndroidViewModel(uygulama) {
         PrimeSession.temizle(getApplication())
         _arama.value = emptyList()
         _detay.value = PrimeDetayDurum.Yok
-        _durum.value = PrimeDurum.Giris()
+        _siteMesaji.value = null
+        _durum.value = PrimeDurum.Site
     }
 }
