@@ -1,5 +1,7 @@
 package com.vdp.app.ui.screens
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
@@ -16,19 +18,22 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import com.vdp.app.BuildConfig
 import com.vdp.app.data.prefs.AyarlarDeposu
 import com.vdp.app.ui.theme.Aralik
 import com.vdp.app.ui.theme.Vdp
+import com.vdp.app.util.CdmIceAktarma
+import kotlinx.coroutines.launch
 
-// Ayarlar: indirme davranışı, altyazı, eşzamanlılık, hata ayıklama
+// Ayarlar: indirme davranışı, altyazı, eşzamanlılık, CDM, hata ayıklama
 @Composable
-fun AyarlarEkrani() {
+fun AyarlarEkrani(onHatalar: () -> Unit = {}) {
     val context = LocalContext.current
+    val kapsam = rememberCoroutineScope()
 
     var kalite by remember { mutableStateOf(AyarlarDeposu.kalite(context)) }
     var ses by remember { mutableStateOf(AyarlarDeposu.varsayilanSes(context)) }
@@ -37,6 +42,26 @@ fun AyarlarEkrani() {
     var mobil by remember { mutableStateOf(AyarlarDeposu.mobilVeri(context)) }
     var ayiklama by remember { mutableStateOf(AyarlarDeposu.hataAyiklama(context)) }
     var sablon by remember { mutableStateOf(AyarlarDeposu.sablon(context)) }
+    var cdmMesaj by remember { mutableStateOf<String?>(null) }
+
+    val surum = remember {
+        try {
+            context.packageManager.getPackageInfo(context.packageName, 0).versionName ?: "-"
+        } catch (_: Exception) {
+            "-"
+        }
+    }
+
+    val secici = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { adres ->
+        if (adres == null) return@rememberLauncherForActivityResult
+        kapsam.launch {
+            cdmMesaj = if (CdmIceAktarma.ice(context, adres)) {
+                "Cihaz sertifikası değiştirildi"
+            } else {
+                "Sertifika okunamadı"
+            }
+        }
+    }
 
     Column(
         modifier = Modifier
@@ -70,7 +95,11 @@ fun AyarlarEkrani() {
 
         Baslik("Altyazı davranışı")
         Secenekler(
-            degerler = listOf(AyarlarDeposu.ALTYAZI_TURKCE, AyarlarDeposu.ALTYAZI_KAPALI, AyarlarDeposu.ALTYAZI_HIC),
+            degerler = listOf(
+                AyarlarDeposu.ALTYAZI_TURKCE,
+                AyarlarDeposu.ALTYAZI_KAPALI,
+                AyarlarDeposu.ALTYAZI_HIC
+            ),
             secili = altyazi,
             yazi = {
                 when (it) {
@@ -109,15 +138,22 @@ fun AyarlarEkrani() {
             mobil
         ) { mobil = it; AyarlarDeposu.mobilVeriAyarla(context, it) }
 
+        Baslik("Cihaz sertifikası")
+        Satir("Yeni .wvd içe aktar") { secici.launch(arrayOf("*/*")) }
+        cdmMesaj?.let { metin ->
+            Text(metin, style = MaterialTheme.typography.bodySmall, color = Vdp.Soluk)
+        }
+
         Baslik("Hata ayıklama")
         Anahtar(
             "Hata ayıklama modu",
             "Ekstra kayıt tutulur, çerezler gizlenir",
             ayiklama
         ) { ayiklama = it; AyarlarDeposu.hataAyiklamaAyarla(context, it) }
+        Satir("Hatalar") { onHatalar() }
 
         Text(
-            "Sürüm ${BuildConfig.VERSION_NAME}",
+            "Sürüm $surum",
             style = MaterialTheme.typography.bodySmall,
             color = Vdp.Soluk,
             modifier = Modifier.padding(vertical = Aralik.xl)
@@ -158,7 +194,9 @@ private fun <T> Secenekler(
                 style = MaterialTheme.typography.bodyMedium,
                 modifier = Modifier.weight(1f)
             )
-            if (deger == secili) Text("seçili", style = MaterialTheme.typography.bodySmall, color = Vdp.Vurgu)
+            if (deger == secili) {
+                Text("seçili", style = MaterialTheme.typography.bodySmall, color = Vdp.Vurgu)
+            }
         }
     }
 }
@@ -177,5 +215,19 @@ private fun Anahtar(baslik: String, aciklama: String, acik: Boolean, degistir: (
             Text(aciklama, color = Vdp.Soluk, style = MaterialTheme.typography.bodySmall)
         }
         Switch(checked = acik, onCheckedChange = degistir)
+    }
+}
+
+// Dokunulabilir satır
+@Composable
+private fun Satir(metin: String, tikla: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable { tikla() }
+            .padding(vertical = Aralik.m),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(metin, color = Vdp.Vurgu, style = MaterialTheme.typography.bodyMedium)
     }
 }
