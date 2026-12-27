@@ -1,6 +1,5 @@
 package com.vdp.app.ui.screens.prime
 
-import android.net.Uri
 import android.util.Base64
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -81,16 +80,16 @@ fun CevrimdisiOynatEkrani(kimlik: String, onKapat: () -> Unit) {
             .setFlags(CacheDataSource.FLAG_IGNORE_CACHE_ON_ERROR)
 
         val anahtar = veri.anahtar?.let { Base64.decode(it, Base64.NO_WRAP) }
+        val adres = veri.mpd ?: ""
 
         val drmKurucu = MediaItem.DrmConfiguration.Builder(C.WIDEVINE_UUID)
-            .setLicenseUri(veri.lisans.orEmpty())
-            .setLicenseRequestHeaders(PrimeIndirmeDeposu.basliklar(context))
-            .setMultiSession(false)
-
+        drmKurucu.setLicenseUri(veri.lisans ?: "")
+        drmKurucu.setLicenseRequestHeaders(PrimeIndirmeDeposu.basliklar(context))
+        drmKurucu.setMultiSession(false)
         if (anahtar != null) drmKurucu.setKeySetId(anahtar)
 
         val oge = MediaItem.Builder()
-            .setUri(veri.mpd ?: Uri.EMPTY)
+            .setUri(adres)
             .setMimeType(MimeTypes.APPLICATION_MPD)
             .setDrmConfiguration(drmKurucu.build())
             .build()
