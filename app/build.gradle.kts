@@ -84,7 +84,7 @@ android {
 }
 
 // Gömülü Python ortamı ve paketleri
-// pycryptodome ve pywidevine, Chaquopy'nin hazır derlenmiş sürümlerine sabitlendi
+// Her paket tek satırda ve sürümü sabit; aynı paket iki kez yazılmaz
 chaquopy {
     defaultConfig {
         version = "3.11"
@@ -93,10 +93,9 @@ chaquopy {
             install("httpx")
             install("cryptography")
             install("pycryptodome==3.21.0")
+            install("pycryptodomex==3.21.0")
             install("pywidevine==1.7.0")
             install("yt-dlp")
-            install("pycryptodomex==3.21.0")
-            install("pywidevine")
         }
     }
 }
