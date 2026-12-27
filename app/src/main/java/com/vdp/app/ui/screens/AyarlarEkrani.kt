@@ -15,6 +15,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -23,13 +24,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import com.vdp.app.data.indirme.OnbellekTemizligi
 import com.vdp.app.data.prefs.AyarlarDeposu
 import com.vdp.app.ui.theme.Aralik
 import com.vdp.app.ui.theme.Vdp
 import com.vdp.app.util.CdmIceAktarma
+import com.vdp.app.util.YerBilgisi
 import kotlinx.coroutines.launch
 
-// Ayarlar: indirme davranışı, altyazı, eşzamanlılık, CDM, hata ayıklama
+// Ayarlar: indirme davranışı, altyazı, depolama, CDM, hata ayıklama
 @Composable
 fun AyarlarEkrani(onHatalar: () -> Unit = {}) {
     val context = LocalContext.current
@@ -43,6 +46,12 @@ fun AyarlarEkrani(onHatalar: () -> Unit = {}) {
     var ayiklama by remember { mutableStateOf(AyarlarDeposu.hataAyiklama(context)) }
     var sablon by remember { mutableStateOf(AyarlarDeposu.sablon(context)) }
     var cdmMesaj by remember { mutableStateOf<String?>(null) }
+    var bosAlan by remember { mutableStateOf(0L) }
+    var onbellekMesaj by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(Unit) {
+        bosAlan = YerBilgisi.bos(context)
+    }
 
     val surum = remember {
         try {
@@ -137,6 +146,23 @@ fun AyarlarEkrani(onHatalar: () -> Unit = {}) {
             "Kapalıyken kuyruk Wi-Fi bekler",
             mobil
         ) { mobil = it; AyarlarDeposu.mobilVeriAyarla(context, it) }
+
+        Baslik("Depolama")
+        Text(
+            "Boş alan: ${YerBilgisi.yazi(bosAlan)}",
+            style = MaterialTheme.typography.bodySmall,
+            color = Vdp.Soluk
+        )
+        Satir("Önbelleği temizle") {
+            kapsam.launch {
+                val kazanilan = OnbellekTemizligi.temizle(context)
+                onbellekMesaj = "${YerBilgisi.yazi(kazanilan)} temizlendi"
+                bosAlan = YerBilgisi.bos(context)
+            }
+        }
+        onbellekMesaj?.let { metin ->
+            Text(metin, style = MaterialTheme.typography.bodySmall, color = Vdp.Soluk)
+        }
 
         Baslik("Cihaz sertifikası")
         Satir("Yeni .wvd içe aktar") { secici.launch(arrayOf("*/*")) }
