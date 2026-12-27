@@ -11,6 +11,7 @@ import androidx.media3.common.MimeTypes
 import androidx.media3.database.StandaloneDatabaseProvider
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.datasource.cache.Cache
+import androidx.media3.datasource.cache.CacheDataSource
 import androidx.media3.datasource.cache.NoOpCacheEvictor
 import androidx.media3.datasource.cache.SimpleCache
 import androidx.media3.exoplayer.DefaultRenderersFactory
@@ -21,7 +22,6 @@ import androidx.media3.exoplayer.offline.DownloadHelper
 import androidx.media3.exoplayer.offline.DownloadManager
 import androidx.media3.exoplayer.offline.DownloadNotificationHelper
 import androidx.media3.exoplayer.offline.DownloadService
-import androidx.media3.exoplayer.offline.DownloaderConstructorHelper
 import androidx.media3.exoplayer.scheduler.Scheduler
 import com.vdp.app.data.db.Indirme
 import com.vdp.app.data.db.VdpDb
@@ -71,10 +71,16 @@ object PrimeIndirmeDeposu {
                 veriTabani
             )
             val indeks = DefaultDownloadIndex(veriTabani)
-            val kurucu = DownloaderConstructorHelper(depo, httpFabrika(uygulama))
+            val kaynakFabrika = CacheDataSource.Factory()
+                .setCache(depo)
+                .setUpstreamDataSourceFactory(httpFabrika(uygulama))
 
             onbellek = depo
-            yonetici = DownloadManager(uygulama, indeks, DefaultDownloaderFactory(kurucu))
+            yonetici = DownloadManager(
+                uygulama,
+                indeks,
+                DefaultDownloaderFactory(kaynakFabrika, anaYurutucu)
+            )
             hazir = true
         }
     }
@@ -224,7 +230,7 @@ object PrimeIndirmeYoneticisi {
             val tamam = withTimeoutOrNull(45_000) { hazir.await() } ?: false
             if (!tamam) return@withContext PrimeSonuc.Hata("Kaynak hazırlanamadı")
 
-            val istek = yardimci.getDownloadRequest(null, kimlik)
+            val istek = yardimci.getDownloadRequest(kimlik, null)
 
             val kayit = Indirme(
                 kimlik = kimlik,
