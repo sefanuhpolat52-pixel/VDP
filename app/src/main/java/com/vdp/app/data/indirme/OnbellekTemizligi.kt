@@ -1,7 +1,7 @@
 package com.vdp.app.data.indirme
 
-import com.vdp.app.data.db.VdpDb
 import android.content.Context
+import com.vdp.app.data.db.VdpDb
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -11,13 +11,17 @@ object OnbellekTemizligi {
 
     suspend fun temizle(context: Context): Long = withContext(Dispatchers.IO) {
         var kazanilan = 0L
+
         try {
-            val onbellek = File(context.cacheDir)
-            onbellek.listFiles()?.forEach { oge ->
+            context.cacheDir.listFiles()?.forEach { oge ->
                 kazanilan += boyut(oge)
                 oge.deleteRecursively()
             }
+        } catch (_: Exception) {
+            Unit
+        }
 
+        try {
             val gecici = File(context.filesDir, "indirmeler")
             val kayitli = VdpDb.al(context).indirmeDao().hepsi()
                 .filter { it.durum == "iniyor" || it.durum == "kuyruk" || it.durum == "duraklatildi" }
@@ -33,10 +37,12 @@ object OnbellekTemizligi {
         } catch (_: Exception) {
             Unit
         }
+
         kazanilan
     }
 
-    private fun boyut(dosya: File): Long {
+    // Klasörün toplam boyutu
+    fun boyut(dosya: File): Long {
         if (dosya.isFile) return dosya.length()
         return dosya.listFiles()?.sumOf { boyut(it) } ?: 0L
     }
