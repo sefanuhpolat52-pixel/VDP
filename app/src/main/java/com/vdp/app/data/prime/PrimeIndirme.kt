@@ -91,10 +91,11 @@ object PrimeIndirmeDeposu {
     fun basliklar(context: Context): Map<String, String> = mapOf(
         "Cookie" to (PrimeSession.cerez(context) ?: ""),
         "User-Agent" to PrimeSession.MASAUSTU_UA,
+        "Accept-Language" to "tr-TR,tr;q=0.9,en-US;q=0.7,en;q=0.6",
         "Origin" to "https://www.primevideo.com",
         "Referer" to "https://www.primevideo.com/"
     )
-
+    
     fun httpFabrika(context: Context): DefaultHttpDataSource.Factory =
         DefaultHttpDataSource.Factory()
             .setUserAgent(PrimeSession.MASAUSTU_UA)
