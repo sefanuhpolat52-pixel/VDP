@@ -1,8 +1,6 @@
 package com.vdp.app.ui.screens.prime
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -13,11 +11,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -39,7 +34,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.vdp.app.data.model.Platform
-import com.vdp.app.data.prime.PrimeAltyazi
 import com.vdp.app.data.prime.PrimeIndirmeYoneticisi
 import com.vdp.app.data.prime.PrimeKaynak
 import com.vdp.app.data.prime.PrimeRepository
@@ -47,7 +41,7 @@ import com.vdp.app.data.prime.PrimeSonuc
 import com.vdp.app.ui.theme.Aralik
 import com.vdp.app.ui.theme.Vdp
 
-// Ses ve altyazı seçimi; gerçek kaynak bilgisinden beslenir
+// İndirme menüsü: kaynak bilgisi ve kuyruğa ekleme
 @Composable
 fun PrimeIndirmeMenusuEkrani(kimlik: String, baslik: String, onGeri: () -> Unit) {
     val context = LocalContext.current
@@ -58,17 +52,10 @@ fun PrimeIndirmeMenusuEkrani(kimlik: String, baslik: String, onGeri: () -> Unit)
     var ekleniyor by remember { mutableStateOf(false) }
     var eklenen by remember { mutableStateOf(false) }
 
-    var seciliSes by remember { mutableStateOf<String?>(null) }
-    var seciliAltyazi by remember { mutableStateOf<PrimeAltyazi?>(null) }
-
     LaunchedEffect(kimlik) {
         yukleniyor = true
         when (val sonuc = PrimeRepository.kaynak(context, kimlik)) {
-            is PrimeSonuc.Basarili -> {
-                kaynak = sonuc.veri
-                seciliSes = sonuc.veri.sesler.firstOrNull()?.dil
-            }
-
+            is PrimeSonuc.Basarili -> kaynak = sonuc.veri
             is PrimeSonuc.Hata -> hata = sonuc.mesaj
             PrimeSonuc.OturumBitti -> hata = "Oturum doğrulanamadı"
         }
@@ -142,7 +129,7 @@ fun PrimeIndirmeMenusuEkrani(kimlik: String, baslik: String, onGeri: () -> Unit)
         if (veri != null) {
             item {
                 Text(
-                    "Video kalitesi otomatik seçilir (en iyi uygun akış).",
+                    "En iyi uygun video ve varsayılan ses parçası indirilir.",
                     style = MaterialTheme.typography.bodySmall,
                     color = Vdp.Soluk,
                     modifier = Modifier.padding(horizontal = Aralik.l, vertical = Aralik.s)
@@ -150,36 +137,16 @@ fun PrimeIndirmeMenusuEkrani(kimlik: String, baslik: String, onGeri: () -> Unit)
             }
 
             item {
-                Text(
-                    "Ses dili",
-                    style = MaterialTheme.typography.titleSmall,
-                    color = Vdp.Metin,
-                    modifier = Modifier.padding(horizontal = Aralik.l, vertical = Aralik.s)
+                Bilgi(
+                    baslik = "Ses dilleri",
+                    deger = if (veri.sesler.isEmpty()) "Bilgi yok" else veri.sesler.joinToString(", ") { it.ad }
                 )
             }
 
             item {
-                Secenekler(
-                    etiketler = if (veri.sesler.isEmpty()) listOf("Varsayılan") else veri.sesler.map { it.ad },
-                    secili = if (veri.sesler.isEmpty()) "Varsayılan" else veri.sesler.firstOrNull { it.dil == seciliSes }?.ad,
-                    onSec = { ad -> seciliSes = veri.sesler.firstOrNull { it.ad == ad }?.dil }
-                )
-            }
-
-            item {
-                Text(
-                    "Altyazı",
-                    style = MaterialTheme.typography.titleSmall,
-                    color = Vdp.Metin,
-                    modifier = Modifier.padding(horizontal = Aralik.l, vertical = Aralik.s)
-                )
-            }
-
-            item {
-                Secenekler(
-                    etiketler = listOf("Yok") + veri.altyazilar.map { it.ad },
-                    secili = seciliAltyazi?.ad ?: "Yok",
-                    onSec = { ad -> seciliAltyazi = veri.altyazilar.firstOrNull { it.ad == ad } }
+                Bilgi(
+                    baslik = "Altyazılar",
+                    deger = if (veri.altyazilar.isEmpty()) "Bilgi yok" else veri.altyazilar.joinToString(", ") { it.ad }
                 )
             }
 
@@ -207,13 +174,7 @@ fun PrimeIndirmeMenusuEkrani(kimlik: String, baslik: String, onGeri: () -> Unit)
     LaunchedEffect(ekleniyor) {
         if (!ekleniyor) return@LaunchedEffect
 
-        when (val sonuc = PrimeIndirmeYoneticisi.ekle(
-            context = context,
-            kimlik = kimlik,
-            ad = baslik,
-            sesDili = seciliSes,
-            altyaziAcik = seciliAltyazi != null
-        )) {
+        when (val sonuc = PrimeIndirmeYoneticisi.ekle(context, kimlik, baslik)) {
             is PrimeSonuc.Hata -> hata = sonuc.mesaj
             PrimeSonuc.OturumBitti -> hata = "Oturum doğrulanamadı"
             is PrimeSonuc.Basarili -> eklenen = true
@@ -233,44 +194,11 @@ fun PrimeIndirmeMenusuEkrani(kimlik: String, baslik: String, onGeri: () -> Unit)
     }
 }
 
-// Tek seçim satırı topluluğu
+// Bilgi satırı
 @Composable
-private fun Secenekler(
-    etiketler: List<String>,
-    secili: String?,
-    onSec: (String) -> Unit
-) {
-    LazyRow(
-        contentPadding = PaddingValues(horizontal = Aralik.l),
-        horizontalArrangement = Arrangement.spacedBy(Aralik.s)
-    ) {
-        items(etiketler) { etiket ->
-            val aktif = etiket == secili
-            Row(
-                modifier = Modifier
-                    .background(
-                        if (aktif) MaterialTheme.colorScheme.primary.copy(alpha = 0.15f) else Vdp.Yuzey,
-                        MaterialTheme.shapes.small
-                    )
-                    .clickable { onSec(etiket) }
-                    .padding(horizontal = Aralik.l, vertical = Aralik.s),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    etiket,
-                    style = MaterialTheme.typography.labelLarge,
-                    color = if (aktif) MaterialTheme.colorScheme.primary else Vdp.Soluk
-                )
-                if (aktif) {
-                    Spacer(Modifier.size(Aralik.xs))
-                    Icon(
-                        Icons.Filled.Check,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(14.dp)
-                    )
-                }
-            }
-        }
+private fun Bilgi(baslik: String, deger: String) {
+    Column(modifier = Modifier.padding(horizontal = Aralik.l, vertical = Aralik.s)) {
+        Text(baslik, style = MaterialTheme.typography.titleSmall, color = Vdp.Metin)
+        Text(deger, style = MaterialTheme.typography.bodySmall, color = Vdp.Soluk)
     }
 }
