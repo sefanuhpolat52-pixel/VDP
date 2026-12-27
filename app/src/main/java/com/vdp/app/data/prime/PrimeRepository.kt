@@ -19,6 +19,30 @@ sealed interface PrimeSonuc<out T> {
 // Oynatma kaynağı Python tarafından çözülür
 object PrimeRepository {
 
+    // Aynı başlığın kaynağı 10 dakika yeniden kullanılır; oynatıcı ve indirme ayrı ayrı istemez
+    private const val KAYNAK_TTL = 10 * 60_000L
+    private const val KAYNAK_SINIR = 12
+    private val kaynakBellek = LinkedHashMap<String, Pair<Long, PrimeKaynak>>()
+
+    private fun kaynakOku(kimlik: String): PrimeKaynak? = synchronized(kaynakBellek) {
+        val kayit = kaynakBellek[kimlik] ?: return null
+        if (System.currentTimeMillis() - kayit.first > KAYNAK_TTL) {
+            kaynakBellek.remove(kimlik)
+            return null
+        }
+        kayit.second
+    }
+
+    private fun kaynakYaz(kimlik: String, kaynak: PrimeKaynak) = synchronized(kaynakBellek) {
+        kaynakBellek.remove(kimlik)
+        kaynakBellek[kimlik] = System.currentTimeMillis() to kaynak
+        while (kaynakBellek.size > KAYNAK_SINIR) {
+            val ilk = kaynakBellek.keys.firstOrNull() ?: break
+            kaynakBellek.remove(ilk)
+        }
+    }
+
+    fun kaynakTemizle() = synchronized(kaynakBellek) { kaynakBellek.clear() }
     private val kaziyici = PrimeKaziyici()
 
     // Python çağrısının sonucu
