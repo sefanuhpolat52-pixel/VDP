@@ -82,16 +82,17 @@ fun CevrimdisiOynatEkrani(kimlik: String, onKapat: () -> Unit) {
 
         val anahtar = veri.anahtar?.let { Base64.decode(it, Base64.NO_WRAP) }
 
-        val drm = MediaItem.DrmConfiguration.Builder(C.WIDEVINE_UUID)
-            .setLicenseUri(veri.lisans)
+        val drmKurucu = MediaItem.DrmConfiguration.Builder(C.WIDEVINE_UUID)
+            .setLicenseUri(veri.lisans.orEmpty())
             .setLicenseRequestHeaders(PrimeIndirmeDeposu.basliklar(context))
-            .apply { if (anahtar != null) setKeySetId(anahtar) }
-            .build()
+            .setMultiSession(false)
+
+        if (anahtar != null) drmKurucu.setKeySetId(anahtar)
 
         val oge = MediaItem.Builder()
             .setUri(veri.mpd ?: Uri.EMPTY)
             .setMimeType(MimeTypes.APPLICATION_MPD)
-            .setDrmConfiguration(drm)
+            .setDrmConfiguration(drmKurucu.build())
             .build()
 
         val p = ExoPlayer.Builder(context)
