@@ -12,6 +12,7 @@ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import com.chaquo.python.Python
 import com.vdp.app.data.db.VdpDb
 import com.vdp.app.data.prime.PrimeIndirmeDeposu
+import com.vdp.app.data.prime.PrimeKaynak
 import com.vdp.app.data.prime.PrimeRepository
 import com.vdp.app.data.prime.PrimeSession
 import com.vdp.app.data.prime.PrimeSonuc
@@ -44,6 +45,10 @@ object Tani {
     // Zincirde kullanılacak örnek başlık
     @Volatile
     private var ornek: String? = null
+
+    // Kaynak adımında çözülen veri; oynatma adımı yeniden istemez
+    @Volatile
+    private var sonKaynak: PrimeKaynak? = null
 
     val adimlar = listOf(
         TaniAdimi("python", "Python ortamı", "Gömülü Python ve betik modülü yüklenir"),
@@ -123,18 +128,14 @@ object Tani {
         val harita = PrimeSession.coz(cerez)
         val jeton = harita["session-token"]
         val ana = harita["at-main"]
+        val profil = harita["av-profile"]
+        val ayrinti = "session-token ${jeton?.length ?: 0} karakter, " +
+            "at-main ${ana?.length ?: 0} karakter, profil ${if (profil.isNullOrBlank()) "yok" else "var"}"
+
         return if (PrimeSession.girisVarMi(cerez)) {
-            TaniSonuc(
-                TaniDurum.Gecti,
-                "Oturum çerezi geçerli",
-                "session-token ${jeton?.length ?: 0} karakter, at-main ${ana?.length ?: 0} karakter"
-            )
+            TaniSonuc(TaniDurum.Gecti, "Oturum çerezi geçerli", ayrinti)
         } else {
-            TaniSonuc(
-                TaniDurum.Kaldi,
-                "Anonim çerez var, oturum yok",
-                "session-token ${jeton?.length ?: 0} karakter, at-main ${ana?.length ?: 0} karakter"
-            )
+            TaniSonuc(TaniDurum.Kaldi, "Anonim çerez var, oturum yok", ayrinti)
         }
     }
 
@@ -142,7 +143,10 @@ object Tani {
         return when (val sonuc = PrimeRepository.anaRaflar(context)) {
             is PrimeSonuc.Basarili -> {
                 val ilk = sonuc.veri.firstOrNull()?.ogeler?.firstOrNull()
-                ornek = ilk?.kimlik
+                if (ilk?.kimlik != ornek) {
+                    ornek = ilk?.kimlik
+                    sonKaynak = null
+                }
                 TaniSonuc(
                     TaniDurum.Gecti,
                     "${sonuc.veri.size} raf, ${sonuc.veri.sumOf { it.ogeler.size }} başlık",
@@ -174,13 +178,29 @@ object Tani {
         val kimlik = ornek ?: return TaniSonuc(TaniDurum.Kaldi, "Örnek başlık yok", "Önce katalog adımı geçmeli")
 
         return when (val sonuc = PrimeRepository.kaynak(context, kimlik)) {
-            is PrimeSonuc.Basarili -> TaniSonuc(
-                TaniDurum.Gecti,
-                "Kaynak çözüldü",
-                "mpd ${sonuc.veri.mpd.length} karakter, lisans ${if (sonuc.veri.lisans.isBlank()) "yok" else "var"}, " +
-                    "pssh ${if (sonuc.veri.pssh.isBlank()) "yok" else "var"}, " +
-                    "ses ${sonuc.veri.sesler.size}, altyazı ${sonuc.veri.altyazilar.size}"
-            )
+            is PrimeSonuc.Basarili -> {
+                sonKaynak = sonuc.veri
+                val veri = sonuc.veri
+                val eksik = when {
+                    veri.lisans.isBlank() -> "lisans adresi yok"
+                    veri.pssh.isBlank() -> "pssh manifestten okunamadı"
+                    else -> ""
+                }
+                if (eksik.isNotEmpty()) {
+                    TaniSonuc(
+                        TaniDurum.Uyari,
+                        "Kaynak kısmi: $eksik",
+                        "mpd ${veri.mpd.length} karakter, ses ${veri.sesler.size}, altyazı ${veri.altyazilar.size}"
+                    )
+                } else {
+                    TaniSonuc(
+                        TaniDurum.Gecti,
+                        "Kaynak çözüldü",
+                        "mpd ${veri.mpd.length} karakter, lisans var, pssh var, " +
+                            "ses ${veri.sesler.size}, altyazı ${veri.altyazilar.size}"
+                    )
+                }
+            }
 
             is PrimeSonuc.Hata -> TaniSonuc(TaniDurum.Kaldi, "Kaynak alınamadı", sonuc.mesaj)
             PrimeSonuc.OturumBitti -> TaniSonuc(TaniDurum.Kaldi, "Oturum düştü", "Kaynak isteği giriş duvarına düştü")
@@ -204,12 +224,17 @@ object Tani {
     }
 
     private suspend fun oynatma(context: Context): TaniSonuc {
-        val kimlik = ornek ?: return TaniSonuc(TaniDurum.Kaldi, "Örnek başlık yok", "Önce katalog adımı geçmeli")
+        if (ornek == null) {
+            return TaniSonuc(TaniDurum.Kaldi, "Örnek başlık yok", "Önce katalog adımı geçmeli")
+        }
 
-        val kaynak = PrimeRepository.kaynak(context, kimlik)
-        if (kaynak is PrimeSonuc.Hata) return TaniSonuc(TaniDurum.Kaldi, "Kaynak yok", kaynak.mesaj)
-        if (kaynak is PrimeSonuc.OturumBitti) return TaniSonuc(TaniDurum.Kaldi, "Oturum düştü")
-        val veri = (kaynak as PrimeSonuc.Basarili).veri
+        // Kaynak adımı çözüldüyse yeniden istenmez
+        val veri = sonKaynak
+            ?: return TaniSonuc(TaniDurum.Kaldi, "Kaynak yok", "Önce kaynak adımı geçmeli")
+
+        if (veri.lisans.isBlank()) {
+            return TaniSonuc(TaniDurum.Kaldi, "Lisans adresi yok", "DRM çözülemez, kaynak adımını tekrar çalıştır")
+        }
 
         return withContext(Dispatchers.Main) {
             val oge = MediaItem.Builder()
