@@ -19,17 +19,26 @@ object PrimeGirisWeb {
     const val ADRES = "https://www.primevideo.com/gp/video/storefront"
 
     // Sayfanın giriş durumunu okur: yok / hazir / giris
-    // Sıra önemli: giriş formu her şeyden önce gelir
+    // Çerez tek başına yetmez; önce sayfanın kendi başlık alanına bakılır
     const val DURUM_BETIGI = """(function(){
   var yol = location.pathname || '';
-  var cerez = document.cookie || '';
   if (/\/ap\/(signin|register)|signin/i.test(yol)) return 'yok';
   if (document.querySelector('#ap_email, input[name="email"], form[name="signIn"]')) return 'yok';
-  if (document.querySelector('[data-testid*="profile" i], [data-testid*="account" i], [aria-label*="Profil" i], [aria-label*="Profile" i], img[alt*="Profil" i], img[alt*="Profile" i]')) return 'giris';
-  if (/session-token=[^;]{20,}/.test(cerez)) return 'giris';
-  if (/at-main=(?!anonymous)[^;]{20,}/.test(cerez)) return 'giris';
-  var govde = (document.body && document.body.innerText || '').slice(0, 4000);
-  if (/Giriş yap|Oturum aç|Sign in/i.test(govde)) return 'yok';
+
+  var kapsam = document.querySelector('header, nav, #navbar, #nav-belt');
+  var basliklar = kapsam ? (kapsam.innerText || '').slice(0, 800) : '';
+  if (/Oturum aç|Giriş yap|Sign in/i.test(basliklar)) return 'yok';
+
+  var profil = document.querySelector(
+    '[data-testid*="account" i], [data-testid*="profile" i], ' +
+    '[aria-label*="Profil" i], [aria-label*="Profile" i], ' +
+    'a[href*="/profile"], img[alt*="Profil" i], img[alt*="Profile" i]'
+  );
+  if (profil) return 'giris';
+
+  // Son çare: yalnızca girişte yazılan çerez
+  if (/session-token=[^;]{20,}/.test(document.cookie || '')) return 'giris';
+
   return 'hazir';
 })()"""
 
@@ -158,7 +167,7 @@ object PrimeGirisWeb {
         yoklama = true
         onay = 0
         baslama = System.currentTimeMillis()
-        isleyici.postDelayed(yokla, 900)
+        isleyici.postDelayed(yokla, 1200)
     }
 
     private val yokla = object : Runnable {
