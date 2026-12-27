@@ -1,6 +1,7 @@
 package com.vdp.app.ui.screens.prime
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -16,10 +17,12 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -33,29 +36,63 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.vdp.app.data.indirme.IndirmeIstegi
+import com.vdp.app.data.indirme.IndirmeMotoru
 import com.vdp.app.data.model.Platform
-import com.vdp.app.data.prime.PrimeIndirmeYoneticisi
 import com.vdp.app.data.prime.PrimeKaynak
 import com.vdp.app.data.prime.PrimeRepository
+import com.vdp.app.data.prime.PrimeSession
 import com.vdp.app.data.prime.PrimeSonuc
+import com.vdp.app.python.PythonBridge
 import com.vdp.app.ui.theme.Aralik
 import com.vdp.app.ui.theme.Vdp
+import kotlinx.coroutines.suspendCancellableCoroutine
+import org.json.JSONObject
+import kotlin.coroutines.resume
 
-// İndirme menüsü: kaynak bilgisi ve kuyruğa ekleme
+// Kalite satırı
+private data class Kalite(val yukseklik: Int, val bayt: Long)
+
+// Menü seçenekleri
+private data class Secenekler(
+    val kaliteler: List<Kalite>,
+    val sesler: List<Pair<String, String>>,
+    val altyazilar: List<Pair<String, String>>
+)
+
+// İndirme menüsü: kalite, ses ve altyazı seçimi
 @Composable
 fun PrimeIndirmeMenusuEkrani(kimlik: String, baslik: String, onGeri: () -> Unit) {
     val context = LocalContext.current
 
     var kaynak by remember { mutableStateOf<PrimeKaynak?>(null) }
+    var secenek by remember { mutableStateOf<Secenekler?>(null) }
     var hata by remember { mutableStateOf<String?>(null) }
     var yukleniyor by remember { mutableStateOf(true) }
+    var yukseklik by remember { mutableStateOf(0) }
+    var sesSecim by remember { mutableStateOf(setOf<String>()) }
+    var altSecim by remember { mutableStateOf(setOf<String>()) }
     var ekleniyor by remember { mutableStateOf(false) }
     var eklenen by remember { mutableStateOf(false) }
 
     LaunchedEffect(kimlik) {
         yukleniyor = true
+        hata = null
         when (val sonuc = PrimeRepository.kaynak(context, kimlik)) {
-            is PrimeSonuc.Basarili -> kaynak = sonuc.veri
+            is PrimeSonuc.Basarili -> {
+                kaynak = sonuc.veri
+                secenek = kaliteleriAl(context, sonuc.veri)
+                val liste = secenek
+                if (liste != null && liste.kaliteler.isNotEmpty()) {
+                    yukseklik = liste.kaliteler.first().yukseklik
+                    val turkce = liste.sesler.firstOrNull { it.first.startsWith("tr") }
+                    sesSecim = setOf(turkce?.first ?: liste.sesler.firstOrNull()?.first ?: "")
+                        .filter { it.isNotBlank() }.toSet()
+                    val altTurkce = liste.altyazilar.firstOrNull { it.first.startsWith("tr") }
+                    altSecim = setOfNotNull(altTurkce?.first)
+                }
+            }
+
             is PrimeSonuc.Hata -> hata = sonuc.mesaj
             PrimeSonuc.OturumBitti -> hata = "Oturum doğrulanamadı"
         }
@@ -106,7 +143,7 @@ fun PrimeIndirmeMenusuEkrani(kimlik: String, baslik: String, onGeri: () -> Unit)
                     )
                     Spacer(Modifier.size(Aralik.s))
                     Text(
-                        "Kaynak çözülüyor",
+                        "Kaynak ve seçenekler hazırlanıyor",
                         style = MaterialTheme.typography.bodySmall,
                         color = Vdp.Soluk
                     )
@@ -126,35 +163,105 @@ fun PrimeIndirmeMenusuEkrani(kimlik: String, baslik: String, onGeri: () -> Unit)
         }
 
         val veri = kaynak
-        if (veri != null) {
+        val liste = secenek
+
+        if (veri != null && liste != null) {
             item {
-                Text(
-                    "En iyi uygun video ve varsayılan ses parçası indirilir.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = Vdp.Soluk,
-                    modifier = Modifier.padding(horizontal = Aralik.l, vertical = Aralik.s)
-                )
+                Baslik("Kalite")
+            }
+            items(liste.kaliteler.size) { sira ->
+                val kalite = liste.kaliteler[sira]
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { yukseklik = kalite.yukseklik }
+                        .padding(horizontal = Aralik.l, vertical = Aralik.xs),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    RadioButton(
+                        selected = yukseklik == kalite.yukseklik,
+                        onClick = { yukseklik = kalite.yukseklik }
+                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("${kalite.yukseklik}p", color = Vdp.Metin)
+                        Text(
+                            if (kalite.bayt > 0) "~${boyutYazi(kalite.bayt)}" else "boyut bilinmiyor",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Vdp.Soluk
+                        )
+                    }
+                }
             }
 
-            item {
-                Bilgi(
-                    baslik = "Ses dilleri",
-                    deger = if (veri.sesler.isEmpty()) "Bilgi yok" else veri.sesler.joinToString(", ") { it.ad }
-                )
+            if (liste.sesler.isNotEmpty()) {
+                item { Baslik("Ses dilleri") }
+                items(liste.sesler.size) { sira ->
+                    val ses = liste.sesler[sira]
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                sesSecim = if (ses.first in sesSecim) {
+                                    sesSecim - ses.first
+                                } else {
+                                    sesSecim + ses.first
+                                }
+                            }
+                            .padding(horizontal = Aralik.l, vertical = Aralik.xs),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Checkbox(
+                            checked = ses.first in sesSecim,
+                            onCheckedChange = {
+                                sesSecim = if (ses.first in sesSecim) {
+                                    sesSecim - ses.first
+                                } else {
+                                    sesSecim + ses.first
+                                }
+                            }
+                        )
+                        Text(ses.second, color = Vdp.Metin)
+                    }
+                }
             }
 
-            item {
-                Bilgi(
-                    baslik = "Altyazılar",
-                    deger = if (veri.altyazilar.isEmpty()) "Bilgi yok" else veri.altyazilar.joinToString(", ") { it.ad }
-                )
+            if (liste.altyazilar.isNotEmpty()) {
+                item { Baslik("Altyazılar") }
+                items(liste.altyazilar.size) { sira ->
+                    val alt = liste.altyazilar[sira]
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                altSecim = if (alt.first in altSecim) {
+                                    altSecim - alt.first
+                                } else {
+                                    altSecim + alt.first
+                                }
+                            }
+                            .padding(horizontal = Aralik.l, vertical = Aralik.xs),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Checkbox(
+                            checked = alt.first in altSecim,
+                            onCheckedChange = {
+                                altSecim = if (alt.first in altSecim) {
+                                    altSecim - alt.first
+                                } else {
+                                    altSecim + alt.first
+                                }
+                            }
+                        )
+                        Text(alt.second, color = Vdp.Metin)
+                    }
+                }
             }
 
             item {
                 Spacer(Modifier.height(Aralik.xl))
                 Button(
                     onClick = {
-                        if (ekleniyor) return@Button
+                        if (ekleniyor || yukseklik <= 0) return@Button
                         ekleniyor = true
                         hata = null
                     },
@@ -174,10 +281,29 @@ fun PrimeIndirmeMenusuEkrani(kimlik: String, baslik: String, onGeri: () -> Unit)
     LaunchedEffect(ekleniyor) {
         if (!ekleniyor) return@LaunchedEffect
 
-        when (val sonuc = PrimeIndirmeYoneticisi.ekle(context, kimlik, baslik)) {
-            is PrimeSonuc.Hata -> hata = sonuc.mesaj
-            PrimeSonuc.OturumBitti -> hata = "Oturum doğrulanamadı"
-            is PrimeSonuc.Basarili -> eklenen = true
+        val veri = kaynak
+        if (veri == null) {
+            ekleniyor = false
+            return@LaunchedEffect
+        }
+
+        val istek = IndirmeIstegi(
+            kimlik = kimlik,
+            baslik = baslik,
+            dosyaAdi = baslik,
+            mpd = veri.mpd,
+            lisans = veri.lisans,
+            pssh = veri.pssh,
+            yukseklik = yukseklik,
+            sesler = sesSecim.joinToString(","),
+            altyazilar = altSecim.joinToString(",")
+        )
+
+        try {
+            IndirmeMotoru.ekle(context, istek)
+            eklenen = true
+        } catch (hata2: Exception) {
+            hata = "Kuyruğa eklenemedi: ${hata2.message}"
         }
         ekleniyor = false
     }
@@ -194,11 +320,71 @@ fun PrimeIndirmeMenusuEkrani(kimlik: String, baslik: String, onGeri: () -> Unit)
     }
 }
 
-// Bilgi satırı
+// Bölüm başlığı
 @Composable
-private fun Bilgi(baslik: String, deger: String) {
-    Column(modifier = Modifier.padding(horizontal = Aralik.l, vertical = Aralik.s)) {
-        Text(baslik, style = MaterialTheme.typography.titleSmall, color = Vdp.Metin)
-        Text(deger, style = MaterialTheme.typography.bodySmall, color = Vdp.Soluk)
+private fun Baslik(metin: String) {
+    Text(
+        metin,
+        style = MaterialTheme.typography.titleSmall,
+        color = Vdp.Metin,
+        modifier = Modifier.padding(horizontal = Aralik.l, vertical = Aralik.s)
+    )
+}
+
+// Baytı okunur yazar
+private fun boyutYazi(bayt: Long): String {
+    val mb = bayt / (1024.0 * 1024.0)
+    return if (mb >= 1024) String.format("%.1f GB", mb / 1024) else String.format("%.0f MB", mb)
+}
+
+// Python'dan kalite ve dil seçeneklerini ister
+private suspend fun kaliteleriAl(context: android.content.Context, veri: PrimeKaynak): Secenekler? {
+    PythonBridge.baslat(context)
+    val cerez = PrimeSession.cerez(context) ?: ""
+    val argumanlar = mapOf(
+        "mpd" to veri.mpd,
+        "cerez" to cerez,
+        "ua" to PrimeSession.MASAUSTU_UA
+    )
+
+    val json = suspendCancellableCoroutine { islem ->
+        PythonBridge.calistir("secenekler", "kaliteler", argumanlar) { satir ->
+            val olay = try {
+                JSONObject(satir)
+            } catch (_: Exception) {
+                return@calistir
+            }
+            when (olay.optString("tur")) {
+                "bitti" -> if (islem.isActive) {
+                    islem.resume(olay.optJSONObject("veri") ?: JSONObject())
+                }
+
+                "hata" -> if (islem.isActive) islem.resume(JSONObject())
+                else -> Unit
+            }
+        }
     }
+
+    val kaliteler = mutableListOf<Kalite>()
+    val dizi = json.optJSONArray("video") ?: return null
+    for (sira in 0 until dizi.length()) {
+        val oge = dizi.optJSONObject(sira) ?: continue
+        val yukseklik = oge.optInt("yukseklik")
+        if (yukseklik > 0) kaliteler.add(Kalite(yukseklik, oge.optLong("bayt")))
+    }
+    if (kaliteler.isEmpty()) return null
+
+    fun oku(anahtar: String): List<Pair<String, String>> {
+        val sonuc = mutableListOf<Pair<String, String>>()
+        val alt = json.optJSONArray(anahtar) ?: return sonuc
+        for (sira in 0 until alt.length()) {
+            val oge = alt.optJSONObject(sira) ?: continue
+            val dil = oge.optString("dil")
+            if (dil.isBlank()) continue
+            sonuc.add(dil to oge.optString("ad").ifBlank { dil })
+        }
+        return sonuc
+    }
+
+    return Secenekler(kaliteler, oku("sesler"), oku("altyazilar"))
 }
