@@ -1,30 +1,30 @@
-e: file:///home/runner/work/VDP/VDP/app/src/main/java/com/vdp/app/data/prime/PrimeIndirme.kt:24:42 Unresolved reference 'DownloaderConstructorHelper'.
-e: file:///home/runner/work/VDP/VDP/app/src/main/java/com/vdp/app/data/prime/PrimeIndirme.kt:74:26 Unresolved reference 'DownloaderConstructorHelper'.
-e: file:///home/runner/work/VDP/VDP/app/src/main/java/com/vdp/app/data/prime/PrimeIndirme.kt:227:53 Null cannot be a value of a non-null type 'kotlin.String'.
-e: file:///home/runner/work/VDP/VDP/app/src/main/java/com/vdp/app/data/prime/PrimeIndirme.kt:227:59 Argument type mismatch: actual type is 'kotlin.String', but 'kotlin.ByteArray?' was expected.
-e: file:///home/runner/work/VDP/VDP/app/src/main/java/com/vdp/app/ui/screens/prime/CevrimdisiOynatEkrani.kt:93:14 None of the following candidates is applicable:
-e: file:///home/runner/work/VDP/VDP/app/src/main/java/com/vdp/app/ui/screens/prime/CevrimdisiOynatEkrani.kt:94:14 Unresolved reference 'setMimeType'.
+e: The daemon has terminated unexpectedly on startup attempt #1 with error code: 0. The daemon process output:
+e: file:///home/runner/work/VDP/VDP/app/src/main/java/com/vdp/app/ui/screens/prime/PrimeGirisEkrani.kt:52:13 No parameter with name 'onGiris' found.
+e: file:///home/runner/work/VDP/VDP/app/src/main/java/com/vdp/app/ui/screens/prime/PrimeGirisEkrani.kt:53:13 No value passed for parameter 'onIlerleme'.
+e: file:///home/runner/work/VDP/VDP/app/src/main/java/com/vdp/app/ui/screens/prime/PrimeGirisEkrani.kt:58:23 Unresolved reference 'izle'.
+e: file:///home/runner/work/VDP/VDP/app/src/main/java/com/vdp/app/ui/screens/prime/PrimeGirisEkrani.kt:59:35 Unresolved reference 'durdur'.
+e: file:///home/runner/work/VDP/VDP/app/src/main/java/com/vdp/app/ui/screens/prime/PrimeGirisEkrani.kt:123:35 Unresolved reference 'durdur'.
+e: file:///home/runner/work/VDP/VDP/app/src/main/java/com/vdp/app/ui/screens/prime/PrimeGirisEkrani.kt:142:31 Unresolved reference 'elleDene'.
 ---
-  Downloading Unidecode-1.4.0-py3-none-any.whl (235 kB)
 Collecting pymp4<2.0.0,>=1.4.0
   Downloading pymp4-1.4.0-py3-none-any.whl (14 kB)
-Collecting h11>=0.16
-  Downloading h11-0.16.0-py3-none-any.whl (37 kB)
 Collecting typing_extensions>=4.16.0; python_version < "3.15"
   Downloading typing_extensions-4.16.0-py3-none-any.whl (45 kB)
-Collecting chaquopy-libffi>=3.3
-  Downloading https://chaquo.com/pypi-13.1/chaquopy-libffi/chaquopy_libffi-3.3-3-py3-none-android_24_arm64_v8a.whl (33 kB)
+Collecting h11>=0.16
+  Downloading h11-0.16.0-py3-none-any.whl (37 kB)
 Collecting pycparser
   Downloading pycparser-3.12-py3-none-any.whl (62 kB)
+Collecting chaquopy-libffi>=3.3
+  Downloading https://chaquo.com/pypi-13.1/chaquopy-libffi/chaquopy_libffi-3.3-3-py3-none-android_24_arm64_v8a.whl (33 kB)
 Collecting construct==2.8.8
   Downloading construct-2.8.8.tar.gz (717 kB)
 Building wheels for collected packages: construct
   Building wheel for construct (setup.py): started
   Building wheel for construct (setup.py): finished with status 'done'
-  Created wheel for construct: filename=construct-2.8.8-py2.py3-none-any.whl size=69820 sha256=f3798db9bd30ed72e4e1e66b223bb6b8af3fff63e0f44ff19f04188f54fe06de
+  Created wheel for construct: filename=construct-2.8.8-py2.py3-none-any.whl size=69820 sha256=ca7ba72b7f14e1046e0e455da953fd2d65ef0a2edd315d9748130271f8d7731f
   Stored in directory: /home/runner/.cache/chaquopy/pip/wheels/fd/fd/8b/eea42bfaccc9139ac91ac13ed93d741f32c4bb3eb6ed85671e
 Successfully built construct
-Installing collected packages: urllib3, certifi, charset-normalizer, idna, requests, h11, httpcore, typing-extensions, anyio, httpx, chaquopy-libffi, pycparser, cffi, cryptography, pycryptodome, click, protobuf, Unidecode, construct, pymp4, pywidevine, yt-dlp, pycryptodomex
+Installing collected packages: charset-normalizer, certifi, idna, urllib3, requests, typing-extensions, anyio, h11, httpcore, httpx, pycparser, chaquopy-libffi, cffi, cryptography, pycryptodome, Unidecode, protobuf, click, construct, pymp4, pywidevine, yt-dlp, pycryptodomex
 Successfully installed Unidecode-1.4.0 anyio-4.16.0 certifi-2026.11.20 cffi-1.17.1 chaquopy-libffi-3.3 charset-normalizer-3.5.3 click-8.5.1 construct-2.8.8 cryptography-42.0.8 h11-0.16.0 httpcore-1.0.9 httpx-0.29.0 idna-3.22 protobuf-4.25.9 pycparser-3.12 pycryptodome-3.21.0 pycryptodomex-3.21.0 pymp4-1.4.0 pywidevine-1.7.0 requests-2.34.2 typing-extensions-4.16.0 urllib3-2.8.1 yt-dlp-2026.12.12
 Warning: Failed to compile to .pyc format: buildPython version 3.14.4 is incompatible. See https://chaquo.com/chaquopy/doc/current/android.html#android-bytecode.
 
@@ -34,8 +34,8 @@ Warning: Failed to compile to .pyc format: buildPython version 3.14.4 is incompa
 > Task :app:generateReleasePythonProxies
 > Task :app:preBuild UP-TO-DATE
 > Task :app:preReleaseBuild UP-TO-DATE
-> Task :app:checkReleaseAarMetadata
 > Task :app:generateReleaseResValues FROM-CACHE
+> Task :app:checkReleaseAarMetadata
 > Task :app:mapReleaseSourceSetPaths
 > Task :app:generateReleaseResources FROM-CACHE
 > Task :app:mergeReleaseResources FROM-CACHE
@@ -52,9 +52,9 @@ Warning: Failed to compile to .pyc format: buildPython version 3.14.4 is incompa
 > Task :app:generateReleasePythonJniLibs
 > Task :app:mergeReleaseJniLibFolders
 > Task :app:mergeReleaseNativeLibs
+> Task :app:mergeReleaseArtProfile
 > Task :app:checkReleaseDuplicateClasses
 > Task :app:mergeReleaseStartupProfile
-> Task :app:mergeReleaseArtProfile
 > Task :app:mergeReleaseShaders
 > Task :app:compileReleaseShaders NO-SOURCE
 > Task :app:generateReleaseAssets UP-TO-DATE
@@ -77,18 +77,19 @@ Unable to strip the following libraries, packaging them as they are: libandroidx
 > Task :app:validateSigningRelease
 > Task :app:writeReleaseAppMetadata
 > Task :app:writeReleaseSigningConfigVersions
+
 > Task :app:kspReleaseKotlin
+e: The daemon has terminated unexpectedly on startup attempt #1 with error code: 0. The daemon process output:
+    1. Kotlin compile daemon is ready
 
 > Task :app:compileReleaseKotlin FAILED
-e: file:///home/runner/work/VDP/VDP/app/src/main/java/com/vdp/app/data/prime/PrimeIndirme.kt:24:42 Unresolved reference 'DownloaderConstructorHelper'.
-e: file:///home/runner/work/VDP/VDP/app/src/main/java/com/vdp/app/data/prime/PrimeIndirme.kt:74:26 Unresolved reference 'DownloaderConstructorHelper'.
-e: file:///home/runner/work/VDP/VDP/app/src/main/java/com/vdp/app/data/prime/PrimeIndirme.kt:227:53 Null cannot be a value of a non-null type 'kotlin.String'.
-e: file:///home/runner/work/VDP/VDP/app/src/main/java/com/vdp/app/data/prime/PrimeIndirme.kt:227:59 Argument type mismatch: actual type is 'kotlin.String', but 'kotlin.ByteArray?' was expected.
-e: file:///home/runner/work/VDP/VDP/app/src/main/java/com/vdp/app/ui/screens/prime/CevrimdisiOynatEkrani.kt:93:14 None of the following candidates is applicable:
-fun setUri(p0: String?): MediaItem.Builder
-fun setUri(p0: Uri?): MediaItem.Builder
-e: file:///home/runner/work/VDP/VDP/app/src/main/java/com/vdp/app/ui/screens/prime/CevrimdisiOynatEkrani.kt:94:14 Unresolved reference 'setMimeType'.
-gradle/actions: Writing build results to /home/runner/work/_temp/.gradle-actions/build-results/derle-1798331496500.json
+e: file:///home/runner/work/VDP/VDP/app/src/main/java/com/vdp/app/ui/screens/prime/PrimeGirisEkrani.kt:52:13 No parameter with name 'onGiris' found.
+e: file:///home/runner/work/VDP/VDP/app/src/main/java/com/vdp/app/ui/screens/prime/PrimeGirisEkrani.kt:53:13 No value passed for parameter 'onIlerleme'.
+e: file:///home/runner/work/VDP/VDP/app/src/main/java/com/vdp/app/ui/screens/prime/PrimeGirisEkrani.kt:58:23 Unresolved reference 'izle'.
+e: file:///home/runner/work/VDP/VDP/app/src/main/java/com/vdp/app/ui/screens/prime/PrimeGirisEkrani.kt:59:35 Unresolved reference 'durdur'.
+e: file:///home/runner/work/VDP/VDP/app/src/main/java/com/vdp/app/ui/screens/prime/PrimeGirisEkrani.kt:123:35 Unresolved reference 'durdur'.
+e: file:///home/runner/work/VDP/VDP/app/src/main/java/com/vdp/app/ui/screens/prime/PrimeGirisEkrani.kt:142:31 Unresolved reference 'elleDene'.
+gradle/actions: Writing build results to /home/runner/work/_temp/.gradle-actions/build-results/derle-1798334277308.json
 
 FAILURE: Build failed with an exception.
 
