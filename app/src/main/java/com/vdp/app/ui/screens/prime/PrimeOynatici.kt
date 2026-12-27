@@ -174,7 +174,7 @@ fun PrimeOynaticiEkrani(kimlik: String, baslik: String, onKapat: () -> Unit) {
             IconButton(onClick = {
                 indirmeMesaji = "Kuyruğa ekleniyor"
                 kapsam.launch {
-                    val sonuc = PrimeIndirmeYoneticisi.ekle(context, kimlik, baslik, null, false)
+                    val sonuc = PrimeIndirmeYoneticisi.ekle(context, kimlik, baslik)
                     indirmeMesaji = when (sonuc) {
                         is PrimeSonuc.Basarili -> "Kuyruğa eklendi"
                         is PrimeSonuc.Hata -> sonuc.mesaj
