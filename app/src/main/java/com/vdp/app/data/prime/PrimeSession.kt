@@ -36,7 +36,8 @@ object PrimeSession {
         return harita
     }
 
-    // Gerçek oturum çerezi var mı; anonim çerezler oturum sayılmaz
+    // Gerçek oturum çerezi var mı
+    // Anonim ziyaretçide de at-main bulunur; bu yüzden session-token ya da profil çerezi aranır
     fun girisVarMi(metin: String?): Boolean {
         if (metin.isNullOrBlank()) return false
         val harita = coz(metin)
@@ -45,12 +46,20 @@ object PrimeSession {
         if (!jeton.isNullOrBlank() && jeton.length > 20) return true
 
         val ana = harita["at-main"]
-        if (!ana.isNullOrBlank() && ana != "anonymous" && ana.length > 20) return true
+        val profil = harita["av-profile"]
+        if (!ana.isNullOrBlank() && ana.length > 20 && !profil.isNullOrBlank()) return true
 
         return false
     }
 
     fun varMi(context: Context): Boolean = girisVarMi(cerez(context))
+
+    // Oturum katalogla doğrulandı mı
+    fun onayli(context: Context): Boolean = GuvenliTercihler.oturumOnayli(context, "prime")
+
+    fun onayla(context: Context) = GuvenliTercihler.oturumOnayla(context, "prime")
+
+    fun onaySil(context: Context) = GuvenliTercihler.oturumOnaySil(context, "prime")
 
     // Tarayıcı kavanozundaki bütün çerezleri toplar
     fun topla(context: Context): Map<String, String> {
@@ -95,6 +104,7 @@ object PrimeSession {
     // Sadece kayıtlı kaydı siler, tarayıcı çerezlerine dokunmaz
     fun kaydiSil(context: Context) {
         GuvenliTercihler.cerezSil(context, "prime")
+        onaySil(context)
     }
 
     // Kaydı ve tarayıcı çerezlerini birlikte siler
