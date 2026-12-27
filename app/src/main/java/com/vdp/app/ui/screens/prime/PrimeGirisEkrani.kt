@@ -1,6 +1,7 @@
 package com.vdp.app.ui.screens.prime
 
 import android.annotation.SuppressLint
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -12,21 +13,25 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.vdp.app.data.model.Platform
@@ -34,29 +39,52 @@ import com.vdp.app.data.prime.PrimeGirisWeb
 import com.vdp.app.ui.theme.Aralik
 import com.vdp.app.ui.theme.Vdp
 
-// Amazon hesabıyla giriş ekranı
-// WebView kalıcıdır: ekran yeniden çizilse de sayfa yeniden yüklenmez
+// Prime'ın kendi sitesi, tam ekran
+// Giriş de gezinme de burada yapılır; uygulama araya girmez
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
-fun PrimeGirisEkrani(
+fun PrimeSiteEkrani(
     mesaj: String?,
-    onGiris: () -> Unit,
+    onUygulama: () -> Unit,
     onSifirla: () -> Unit
 ) {
-    val context = LocalContext.current
+    var ilerleme by remember { mutableIntStateOf(0) }
+    var yukleniyor by remember { mutableStateOf(false) }
     var sayfaHatasi by remember { mutableStateOf(false) }
-    var yukleniyor by remember { mutableStateOf(true) }
+    var geriVar by remember { mutableStateOf(false) }
+
+    // Site içinde geri gezinme; geçmiş yoksa sistem geri tuşu serbest kalır
+    BackHandler(enabled = geriVar) { PrimeGirisWeb.geri() }
 
     DisposableEffect(Unit) {
         PrimeGirisWeb.baglan(
-            onGiris = { onGiris() },
             onDurum = { durum ->
-                sayfaHatasi = durum == "hata"
-                if (durum == "kontrol") yukleniyor = true
+                when (durum) {
+                    "basladi" -> {
+                        yukleniyor = true
+                        sayfaHatasi = false
+                        ilerleme = 0
+                        geriVar = false
+                    }
+
+                    "bitti" -> {
+                        yukleniyor = false
+                        ilerleme = 100
+                        geriVar = PrimeGirisWeb.geriGidebilir()
+                    }
+
+                    "hata" -> {
+                        yukleniyor = false
+                        sayfaHatasi = true
+                    }
+                }
+            },
+            onIlerleme = { deger ->
+                ilerleme = deger
+                if (deger >= 100) yukleniyor = false
             }
         )
-        PrimeGirisWeb.izle()
-        onDispose { PrimeGirisWeb.durdur() }
+        onDispose { PrimeGirisWeb.cozuldu() }
     }
 
     Column(
@@ -67,32 +95,40 @@ fun PrimeGirisEkrani(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = Aralik.l, vertical = Aralik.m),
+                .padding(start = Aralik.l, end = Aralik.s, top = Aralik.s),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    "Prime Video girişi",
-                    style = MaterialTheme.typography.titleMedium,
+                    "Prime Video",
+                    style = MaterialTheme.typography.titleSmall,
                     color = Vdp.Metin
                 )
                 Text(
                     if (sayfaHatasi) {
-                        "Sayfa yüklenemedi, yeniden yüklemeyi dene."
+                        "Sayfa açılamadı. Yenile veya uygulama görünümünü dene."
                     } else {
-                        "Amazon hesabınla giriş yap. Bitince otomatik devam eder."
+                        "Prime'da gez, giriş yap. Hazır olunca uygulama görünümüne geç."
                     },
                     style = MaterialTheme.typography.bodySmall,
-                    color = Vdp.Soluk
+                    color = if (sayfaHatasi) Vdp.Hata else Vdp.Soluk
                 )
             }
-            if (yukleniyor) {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(18.dp),
-                    strokeWidth = 2.dp,
-                    color = Platform.PRIME.renk
-                )
+            IconButton(onClick = { PrimeGirisWeb.yenidenYukle() }) {
+                Icon(Icons.Filled.Refresh, contentDescription = "Yenile", tint = Vdp.Soluk)
             }
+        }
+
+        if (yukleniyor && ilerleme < 100) {
+            LinearProgressIndicator(
+                progress = { ilerleme.coerceIn(0, 100) / 100f },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(2.dp),
+                color = Platform.PRIME.renk
+            )
+        } else {
+            Spacer(Modifier.height(2.dp))
         }
 
         mesaj?.let { metin ->
@@ -107,8 +143,7 @@ fun PrimeGirisEkrani(
         Box(modifier = Modifier.weight(1f)) {
             AndroidView(
                 modifier = Modifier.fillMaxSize(),
-                factory = { baglam -> PrimeGirisWeb.konteyner(baglam) },
-                onRelease = { yukleniyor = false }
+                factory = { baglam -> PrimeGirisWeb.konteyner(baglam) }
             )
         }
 
@@ -120,7 +155,6 @@ fun PrimeGirisEkrani(
         ) {
             OutlinedButton(
                 onClick = {
-                    PrimeGirisWeb.durdur()
                     onSifirla()
                     PrimeGirisWeb.yenidenYukle()
                 },
@@ -132,24 +166,21 @@ fun PrimeGirisEkrani(
                 onClick = { PrimeGirisWeb.yenidenYukle() },
                 modifier = Modifier.weight(1f)
             ) {
-                Text("Yeniden yükle")
+                Text("Yenile")
             }
         }
 
         Button(
-            onClick = {
-                yukleniyor = true
-                PrimeGirisWeb.elleDene()
-            },
+            onClick = onUygulama,
             colors = ButtonDefaults.buttonColors(containerColor = Platform.PRIME.renk),
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = Aralik.l)
                 .height(52.dp)
         ) {
-            Text("Girişi tamamladım")
+            Text("Uygulama görünümü")
         }
 
-        Spacer(Modifier.height(Aralik.m))
+        Spacer(Modifier.size(Aralik.m))
     }
 }
