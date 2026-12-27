@@ -96,6 +96,7 @@ chaquopy {
             install("pywidevine==1.7.0")
             install("yt-dlp")
             install("pycryptodomex==3.21.0")
+            install("pywidevine")
         }
     }
 }
