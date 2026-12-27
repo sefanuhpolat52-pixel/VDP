@@ -9,12 +9,10 @@ import android.util.Base64
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MimeTypes
-import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.database.StandaloneDatabaseProvider
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.datasource.cache.Cache
-import androidx.media3.datasource.cache.NoOpCacheEvictor
-import androidx.media3.datasource.cache.SimpleCache
+import androidx.media3.datasource.cache.DefaultCacheFactory
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.offline.DefaultDownloadIndex
 import androidx.media3.exoplayer.offline.Download
@@ -22,8 +20,6 @@ import androidx.media3.exoplayer.offline.DownloadHelper
 import androidx.media3.exoplayer.offline.DownloadManager
 import androidx.media3.exoplayer.offline.DownloadNotificationHelper
 import androidx.media3.exoplayer.offline.DownloadService
-import androidx.media3.exoplayer.scheduler.NoOpScheduler
-import androidx.media3.exoplayer.scheduler.Scheduler
 import com.vdp.app.data.db.Indirme
 import com.vdp.app.data.db.VdpDb
 import kotlinx.coroutines.CompletableDeferred
@@ -52,6 +48,8 @@ object PrimeIndirmeDeposu {
     var yonetici: DownloadManager? = null
         private set
 
+    private var fabrika: DefaultCacheFactory? = null
+
     // İşleri ana iş parçacığında çalıştırır
     val anaYurutucu = Executor { islem -> Handler(Looper.getMainLooper()).post(islem) }
 
@@ -63,27 +61,28 @@ object PrimeIndirmeDeposu {
 
             val uygulama = context.applicationContext
             val veriTabani = StandaloneDatabaseProvider(uygulama)
-            val onbellek = SimpleCache(
-                File(uygulama.filesDir, ONBELLEK),
-                NoOpCacheEvictor(),
-                veriTabani
-            )
+            val onbellekFabrikasi = DefaultCacheFactory(File(uygulama.filesDir, ONBELLEK), veriTabani)
             val indeks = DefaultDownloadIndex(veriTabani)
 
+            fabrika = onbellekFabrikasi
             yonetici = DownloadManager(
                 uygulama,
                 veriTabani,
-                Cache.Factory { onbellek },
+                onbellekFabrikasi,
                 httpFabrika(uygulama),
                 anaYurutucu,
                 indeks,
-                NoOpScheduler()
+                null
             )
             hazir = true
         }
     }
 
-    fun onbellek(): Cache? = yonetici?.cache
+    fun onbellek(): Cache? = try {
+        fabrika?.cache
+    } catch (_: Exception) {
+        null
+    }
 
     // Prime isteklerinde gereken başlıklar
     fun basliklar(context: Context): Map<String, String> = mapOf(
@@ -108,8 +107,6 @@ class PrimeIndirmeServisi : DownloadService(PrimeIndirmeDeposu.SERVIS_KIMLIK, 10
         return PrimeIndirmeDeposu.yonetici!!
     }
 
-    override fun getScheduler(): Scheduler = NoOpScheduler()
-
     override fun getForegroundNotification(
         indirmeler: MutableList<Download>,
         eksikler: Int
@@ -120,7 +117,6 @@ class PrimeIndirmeServisi : DownloadService(PrimeIndirmeDeposu.SERVIS_KIMLIK, 10
             android.R.drawable.stat_sys_download,
             null,
             "Bölüm indiriliyor",
-            null,
             indirmeler,
             eksikler
         )
@@ -144,19 +140,23 @@ object PrimeIndirmeYoneticisi {
         val yonetici = PrimeIndirmeDeposu.yonetici ?: return
 
         val dinleyici = object : DownloadManager.Listener {
-            override fun onDownloadChanged(indirme: Download, sebep: Int) {
+            override fun onDownloadChanged(
+                manager: DownloadManager,
+                indirme: Download,
+                sonHata: Exception?
+            ) {
                 kapsam.launch {
                     val dao = VdpDb.al(uygulama).indirmeDao()
                     dao.durum(indirme.request.id, durumaCevir(indirme.state), indirme.percentDownloaded.toInt())
 
-                    val anahtar = indirme.request.drmKeySetId
+                    val anahtar = indirme.request.keySetId
                     if (anahtar != null && anahtar.isNotEmpty()) {
                         dao.anahtar(indirme.request.id, Base64.encodeToString(anahtar, Base64.NO_WRAP))
                     }
                 }
             }
 
-            override fun onDownloadRemoved(indirme: Download) {
+            override fun onDownloadRemoved(manager: DownloadManager, indirme: Download) {
                 kapsam.launch { VdpDb.al(uygulama).indirmeDao().sil(indirme.request.id) }
             }
         }
@@ -180,9 +180,7 @@ object PrimeIndirmeYoneticisi {
     suspend fun ekle(
         context: Context,
         kimlik: String,
-        ad: String,
-        sesDili: String?,
-        altyaziAcik: Boolean
+        ad: String
     ): PrimeSonuc<Unit> = withContext(Dispatchers.Main) {
         PrimeIndirmeDeposu.hazirla(context)
         baglan(context)
@@ -212,43 +210,22 @@ object PrimeIndirmeYoneticisi {
         )
 
         val hazir = CompletableDeferred<Boolean>()
-        yardimci.addListener(object : DownloadHelper.Listener {
-            override fun onPrepared() {
+        val geriCagri = object : DownloadHelper.Callback {
+            override fun onPrepared(helper: DownloadHelper) {
                 if (!hazir.isCompleted) hazir.complete(true)
             }
 
-            override fun onPrepareError(mediaItem: MediaItem, hata: IOException) {
+            override fun onPrepareError(helper: DownloadHelper, hata: IOException) {
                 if (!hazir.isCompleted) hazir.complete(false)
             }
-        })
+        }
 
         try {
-            yardimci.prepare()
+            yardimci.prepare(geriCagri)
             val tamam = withTimeoutOrNull(45_000) { hazir.await() } ?: false
             if (!tamam) return@withContext PrimeSonuc.Hata("Kaynak hazırlanamadı")
 
-            // Ses dili seçilir
-            if (!sesDili.isNullOrBlank()) {
-                val grup = yardimci.mappedTrackGroups.groups.firstOrNull { aday ->
-                    aday.type == C.TRACK_TYPE_AUDIO &&
-                        (0 until aday.length).any { aday.getTrackFormat(it).language == sesDili }
-                }
-                if (grup != null) {
-                    val sira = (0 until grup.length).first { grup.getTrackFormat(it).language == sesDili }
-                    yardimci.addTrackSelection(TrackSelectionOverride(grup.mediaTrackGroup, sira))
-                }
-            }
-
-            // Altyazı istenmiyorsa metin grupları dışarıda bırakılır
-            if (!altyaziAcik) {
-                yardimci.mappedTrackGroups.groups
-                    .filter { it.type == C.TRACK_TYPE_TEXT }
-                    .forEach { grup ->
-                        yardimci.clearTrackSelections { secim -> secim.trackGroup == grup.mediaTrackGroup }
-                    }
-            }
-
-            val istek = yardimci.downloadRequest(kimlik)
+            val istek = yardimci.getDownloadRequest(kimlik)
 
             val kayit = Indirme(
                 kimlik = kimlik,
