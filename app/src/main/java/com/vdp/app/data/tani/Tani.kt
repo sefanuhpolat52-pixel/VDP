@@ -17,10 +17,15 @@ import com.vdp.app.data.prime.PrimeRepository
 import com.vdp.app.data.prime.PrimeSession
 import com.vdp.app.data.prime.PrimeSonuc
 import com.vdp.app.python.PythonBridge
+import com.vdp.app.util.Cdm
+import com.vdp.app.util.Ffmpeg
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import org.json.JSONObject
+import kotlin.coroutines.resume
 
 // Adım durumu
 enum class TaniDurum { Bekliyor, Calisiyor, Gecti, Uyari, Kaldi }
@@ -46,9 +51,13 @@ object Tani {
     @Volatile
     private var ornek: String? = null
 
-    // Kaynak adımında çözülen veri; oynatma adımı yeniden istemez
+    // Kaynak adımında çözülen veri; sonraki adımlar yeniden istemez
     @Volatile
     private var sonKaynak: PrimeKaynak? = null
+
+    // Lisans adımında çıkan anahtarlar
+    @Volatile
+    private var anahtarlar: List<String> = emptyList()
 
     val adimlar = listOf(
         TaniAdimi("python", "Python ortamı", "Gömülü Python ve betik modülü yüklenir"),
@@ -57,6 +66,8 @@ object Tani {
         TaniAdimi("katalog", "Katalog", "Ana sayfa rafları çekilir"),
         TaniAdimi("detay", "Detay", "Örnek başlığın detayı çekilir"),
         TaniAdimi("kaynak", "Kaynak", "MPD, lisans ve altyazı çözülür"),
+        TaniAdimi("lisans", "Lisans", "Widevine anahtarları çıkarılır"),
+        TaniAdimi("araclar", "Araçlar", "ffmpeg ve cihaz sertifikası hazırlanır"),
         TaniAdimi("depo", "İndirme deposu", "Önbellek ve veritabanı açılır"),
         TaniAdimi("oynatma", "Oynatma", "Kaynak oynatıcıya verilir, hazır olması beklenir")
     )
@@ -68,6 +79,8 @@ object Tani {
         "katalog" -> katalog(context)
         "detay" -> detay(context)
         "kaynak" -> kaynak(context)
+        "lisans" -> lisans(context)
+        "araclar" -> araclar(context)
         "depo" -> depo(context)
         "oynatma" -> oynatma(context)
         else -> TaniSonuc(TaniDurum.Kaldi, "Bilinmeyen adım")
@@ -146,6 +159,7 @@ object Tani {
                 if (ilk?.kimlik != ornek) {
                     ornek = ilk?.kimlik
                     sonKaynak = null
+                    anahtarlar = emptyList()
                 }
                 TaniSonuc(
                     TaniDurum.Gecti,
@@ -180,6 +194,7 @@ object Tani {
         return when (val sonuc = PrimeRepository.kaynak(context, kimlik)) {
             is PrimeSonuc.Basarili -> {
                 sonKaynak = sonuc.veri
+                anahtarlar = emptyList()
                 val veri = sonuc.veri
                 val eksik = when {
                     veri.lisans.isBlank() -> "lisans adresi yok"
@@ -207,6 +222,121 @@ object Tani {
         }
     }
 
+    // Python çağrısının sonucu
+    private sealed interface Py {
+        data class Veri(val json: JSONObject) : Py
+        data class Hata(val mesaj: String) : Py
+    }
+
+    private suspend fun pyCagir(gorev: String, argumanlar: Map<String, String>): Py =
+        suspendCancellableCoroutine { islem ->
+            var kimlik: String? = null
+
+            kimlik = PythonBridge.calistir("prime", gorev, argumanlar) { satir ->
+                val olay = try {
+                    JSONObject(satir)
+                } catch (_: Exception) {
+                    return@calistir
+                }
+
+                when (olay.optString("tur")) {
+                    "bitti" -> if (islem.isActive) {
+                        islem.resume(Py.Veri(olay.optJSONObject("veri") ?: JSONObject()))
+                    }
+
+                    "hata" -> if (islem.isActive) {
+                        islem.resume(Py.Hata(olay.optString("mesaj").ifBlank { "Bilinmeyen hata" }))
+                    }
+
+                    "oturum_bitti" -> if (islem.isActive) islem.resume(Py.Hata("Oturum düştü"))
+
+                    else -> Unit
+                }
+            }
+
+            islem.invokeOnCancellation { kimlik?.let { PythonBridge.iptal(it) } }
+        }
+
+    private suspend fun lisans(context: Context): TaniSonuc {
+        val veri = sonKaynak
+            ?: return TaniSonuc(TaniDurum.Kaldi, "Kaynak yok", "Önce kaynak adımı geçmeli")
+        if (veri.pssh.isBlank()) {
+            return TaniSonuc(TaniDurum.Kaldi, "PSSH yok", "Lisans isteği kurulamaz, kaynak adımını tekrar çalıştır")
+        }
+        if (veri.lisans.isBlank()) {
+            return TaniSonuc(TaniDurum.Kaldi, "Lisans adresi yok", "Kaynak adımı eksik döndü")
+        }
+
+        val cdmYolu = try {
+            Cdm.yol(context)
+        } catch (hata: Exception) {
+            return TaniSonuc(
+                TaniDurum.Kaldi,
+                "Cihaz sertifikası çıkarılamadı",
+                "${hata.javaClass.simpleName}: ${hata.message}"
+            )
+        }
+
+        val cerez = PrimeSession.cerez(context)
+            ?: return TaniSonuc(TaniDurum.Kaldi, "Çerez yok")
+
+        val sonuc = withTimeoutOrNull(40_000) {
+            pyCagir(
+                "lisans",
+                mapOf(
+                    "pssh" to veri.pssh,
+                    "lisans" to veri.lisans,
+                    "cdm" to cdmYolu,
+                    "cerez" to cerez,
+                    "ua" to PrimeSession.MASAUSTU_UA
+                )
+            )
+        } ?: return TaniSonuc(TaniDurum.Kaldi, "Lisans zaman aşımı", "40 saniyede yanıt yok")
+
+        return when (sonuc) {
+            is Py.Hata -> TaniSonuc(TaniDurum.Kaldi, "Lisans alınamadı", sonuc.mesaj)
+            is Py.Veri -> {
+                val dizi = sonuc.json.optJSONArray("anahtarlar")
+                val bulunan = mutableListOf<String>()
+                if (dizi != null) {
+                    for (i in 0 until dizi.length()) {
+                        val oge = dizi.optJSONObject(i) ?: continue
+                        val anahtar = oge.optString("anahtar")
+                        if (anahtar.isNotBlank()) bulunan.add(anahtar)
+                    }
+                }
+                anahtarlar = bulunan
+                if (bulunan.isEmpty()) {
+                    TaniSonuc(TaniDurum.Kaldi, "Anahtar dönmedi")
+                } else {
+                    TaniSonuc(TaniDurum.Gecti, "${bulunan.size} anahtar çıkarıldı", "KID ve anahtarlar bellekte")
+                }
+            }
+        }
+    }
+
+    private fun araclar(context: Context): TaniSonuc {
+        val cdmVar = Cdm.varMi(context)
+        val ffmpegVar = Ffmpeg.varMi(context)
+
+        return when {
+            !cdmVar && !ffmpegVar -> TaniSonuc(
+                TaniDurum.Kaldi,
+                "Ne cihaz sertifikası ne ffmpeg var",
+                "assets/cdm/device.wvd ve assets/bin/ffmpeg gerekli"
+            )
+
+            !cdmVar -> TaniSonuc(TaniDurum.Kaldi, "Cihaz sertifikası yok", "assets/cdm/device.wvd gerekli")
+            !ffmpegVar -> TaniSonuc(TaniDurum.Kaldi, "ffmpeg yok", "assets/bin/ffmpeg gerekli")
+
+            else -> TaniSonuc(
+                TaniDurum.Gecti,
+                "Araçlar hazır",
+                "ffmpeg ${Ffmpeg.dosya(context).length()} bayt, cdm ${Cdm.dosya(context).length()} bayt"
+            )
+        }
+    }
+
     private suspend fun depo(context: Context): TaniSonuc = withContext(Dispatchers.IO) {
         try {
             PrimeIndirmeDeposu.hazirla(context)
@@ -228,7 +358,6 @@ object Tani {
             return TaniSonuc(TaniDurum.Kaldi, "Örnek başlık yok", "Önce katalog adımı geçmeli")
         }
 
-        // Kaynak adımı çözüldüyse yeniden istenmez
         val veri = sonKaynak
             ?: return TaniSonuc(TaniDurum.Kaldi, "Kaynak yok", "Önce kaynak adımı geçmeli")
 
