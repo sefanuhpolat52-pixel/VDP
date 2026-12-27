@@ -2,7 +2,6 @@ package com.vdp.app.data.prime
 
 import android.app.Notification
 import android.content.Context
-import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.util.Base64
@@ -12,14 +11,18 @@ import androidx.media3.common.MimeTypes
 import androidx.media3.database.StandaloneDatabaseProvider
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.datasource.cache.Cache
-import androidx.media3.datasource.cache.DefaultCacheFactory
+import androidx.media3.datasource.cache.NoOpCacheEvictor
+import androidx.media3.datasource.cache.SimpleCache
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.offline.DefaultDownloadIndex
+import androidx.media3.exoplayer.offline.DefaultDownloaderFactory
 import androidx.media3.exoplayer.offline.Download
 import androidx.media3.exoplayer.offline.DownloadHelper
 import androidx.media3.exoplayer.offline.DownloadManager
 import androidx.media3.exoplayer.offline.DownloadNotificationHelper
 import androidx.media3.exoplayer.offline.DownloadService
+import androidx.media3.exoplayer.offline.DownloaderConstructorHelper
+import androidx.media3.exoplayer.scheduler.Scheduler
 import com.vdp.app.data.db.Indirme
 import com.vdp.app.data.db.VdpDb
 import kotlinx.coroutines.CompletableDeferred
@@ -48,7 +51,8 @@ object PrimeIndirmeDeposu {
     var yonetici: DownloadManager? = null
         private set
 
-    private var fabrika: DefaultCacheFactory? = null
+    @Volatile
+    private var onbellek: SimpleCache? = null
 
     // İşleri ana iş parçacığında çalıştırır
     val anaYurutucu = Executor { islem -> Handler(Looper.getMainLooper()).post(islem) }
@@ -61,28 +65,21 @@ object PrimeIndirmeDeposu {
 
             val uygulama = context.applicationContext
             val veriTabani = StandaloneDatabaseProvider(uygulama)
-            val onbellekFabrikasi = DefaultCacheFactory(File(uygulama.filesDir, ONBELLEK), veriTabani)
-            val indeks = DefaultDownloadIndex(veriTabani)
-
-            fabrika = onbellekFabrikasi
-            yonetici = DownloadManager(
-                uygulama,
-                veriTabani,
-                onbellekFabrikasi,
-                httpFabrika(uygulama),
-                anaYurutucu,
-                indeks,
-                null
+            val depo = SimpleCache(
+                File(uygulama.filesDir, ONBELLEK),
+                NoOpCacheEvictor(),
+                veriTabani
             )
+            val indeks = DefaultDownloadIndex(veriTabani)
+            val kurucu = DownloaderConstructorHelper(depo, httpFabrika(uygulama))
+
+            onbellek = depo
+            yonetici = DownloadManager(uygulama, indeks, DefaultDownloaderFactory(kurucu))
             hazir = true
         }
     }
 
-    fun onbellek(): Cache? = try {
-        fabrika?.cache
-    } catch (_: Exception) {
-        null
-    }
+    fun onbellek(): Cache? = onbellek
 
     // Prime isteklerinde gereken başlıklar
     fun basliklar(context: Context): Map<String, String> = mapOf(
@@ -106,6 +103,8 @@ class PrimeIndirmeServisi : DownloadService(PrimeIndirmeDeposu.SERVIS_KIMLIK, 10
         PrimeIndirmeYoneticisi.baglan(applicationContext)
         return PrimeIndirmeDeposu.yonetici!!
     }
+
+    override fun getScheduler(): Scheduler? = null
 
     override fun getForegroundNotification(
         indirmeler: MutableList<Download>,
@@ -225,7 +224,7 @@ object PrimeIndirmeYoneticisi {
             val tamam = withTimeoutOrNull(45_000) { hazir.await() } ?: false
             if (!tamam) return@withContext PrimeSonuc.Hata("Kaynak hazırlanamadı")
 
-            val istek = yardimci.getDownloadRequest(kimlik)
+            val istek = yardimci.getDownloadRequest(null, kimlik)
 
             val kayit = Indirme(
                 kimlik = kimlik,
