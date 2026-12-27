@@ -30,7 +30,10 @@ data class Indirme(
     val anahtar: String? = null,
     val sesler: String = "",
     val altyazilar: String = "",
-    val yukseklik: Int = 1080
+    val yukseklik: Int = 1080,
+    val sira: Int = 0,
+    val deneme: Int = 0,
+    val hata: String? = null
 )
 
 // Kuyruk öğesi
@@ -72,7 +75,10 @@ interface IndirmeDao {
     @Query("SELECT * FROM indirmeler ORDER BY olusturma DESC")
     suspend fun hepsi(): List<Indirme>
 
-    @Query("SELECT * FROM indirmeler WHERE durum IN ('iniyor','kuyruk','duraklatildi') ORDER BY olusturma ASC")
+    @Query("SELECT * FROM indirmeler WHERE durum = 'tamam' ORDER BY olusturma DESC")
+    suspend fun tamamlananlar(): List<Indirme>
+
+    @Query("SELECT * FROM indirmeler WHERE durum IN ('iniyor','kuyruk','duraklatildi') ORDER BY sira ASC, olusturma ASC")
     suspend fun kuyruk(): List<Indirme>
 
     @Query("SELECT * FROM indirmeler WHERE platform = :platform ORDER BY olusturma DESC")
@@ -84,11 +90,20 @@ interface IndirmeDao {
     @Query("SELECT COUNT(*) FROM indirmeler")
     suspend fun sayi(): Int
 
+    @Query("SELECT IFNULL(MAX(sira), 0) + 1 FROM indirmeler")
+    suspend fun sonrakiSira(): Int
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun ekle(kayit: Indirme)
 
     @Query("UPDATE indirmeler SET durum = :durum, ilerleme = :ilerleme WHERE kimlik = :kimlik")
     suspend fun durum(kimlik: String, durum: String, ilerleme: Int)
+
+    @Query("UPDATE indirmeler SET durum = :durum, hata = :hata, deneme = deneme + 1 WHERE kimlik = :kimlik")
+    suspend fun hata(kimlik: String, durum: String, hata: String?)
+
+    @Query("UPDATE indirmeler SET sira = :sira WHERE kimlik = :kimlik")
+    suspend fun sira(kimlik: String, sira: Int)
 
     @Query("UPDATE indirmeler SET anahtar = :anahtar WHERE kimlik = :kimlik")
     suspend fun anahtar(kimlik: String, anahtar: String?)
@@ -98,6 +113,12 @@ interface IndirmeDao {
 
     @Query("DELETE FROM indirmeler WHERE kimlik = :kimlik")
     suspend fun sil(kimlik: String)
+
+    @Query("DELETE FROM indirmeler WHERE durum = 'tamam'")
+    suspend fun bitenleriSil()
+
+    @Query("UPDATE indirmeler SET durum = 'kuyruk', ilerleme = 0, deneme = 0 WHERE durum = 'hata'")
+    suspend fun hatalilariKuyrukla()
 }
 
 @Dao
@@ -144,7 +165,7 @@ interface OturumDao {
 
 @Database(
     entities = [Indirme::class, KuyrukOgesi::class, GecmisKaydi::class, Oturum::class],
-    version = 3,
+    version = 4,
     exportSchema = false
 )
 abstract class VdpDb : RoomDatabase() {
@@ -156,7 +177,6 @@ abstract class VdpDb : RoomDatabase() {
     companion object {
         private const val AD = "vdp.db"
 
-        // Sürüm 1'den 2'ye: oynatma alanları eklenir
         private val GOC_2 = object : Migration(1, 2) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE indirmeler ADD COLUMN ilerleme INTEGER NOT NULL DEFAULT 0")
@@ -166,12 +186,20 @@ abstract class VdpDb : RoomDatabase() {
             }
         }
 
-        // Sürüm 2'den 3'e: parça seçimleri eklenir
         private val GOC_3 = object : Migration(2, 3) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE indirmeler ADD COLUMN sesler TEXT NOT NULL DEFAULT ''")
                 db.execSQL("ALTER TABLE indirmeler ADD COLUMN altyazilar TEXT NOT NULL DEFAULT ''")
                 db.execSQL("ALTER TABLE indirmeler ADD COLUMN yukseklik INTEGER NOT NULL DEFAULT 1080")
+            }
+        }
+
+        // Sürüm 3'ten 4'e: sıra, deneme sayısı ve hata metni eklenir
+        private val GOC_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE indirmeler ADD COLUMN sira INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE indirmeler ADD COLUMN deneme INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE indirmeler ADD COLUMN hata TEXT")
             }
         }
 
@@ -184,7 +212,7 @@ abstract class VdpDb : RoomDatabase() {
                     context.applicationContext,
                     VdpDb::class.java,
                     AD
-                ).addMigrations(GOC_2, GOC_3).build().also { ornek = it }
+                ).addMigrations(GOC_2, GOC_3, GOC_4).build().also { ornek = it }
             }
         }
     }
