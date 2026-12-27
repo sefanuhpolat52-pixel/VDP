@@ -27,7 +27,10 @@ data class Indirme(
     val ilerleme: Int = 0,
     val mpd: String? = null,
     val lisans: String? = null,
-    val anahtar: String? = null
+    val anahtar: String? = null,
+    val sesler: String = "",
+    val altyazilar: String = "",
+    val yukseklik: Int = 1080
 )
 
 // Kuyruk öğesi
@@ -90,6 +93,9 @@ interface IndirmeDao {
     @Query("UPDATE indirmeler SET anahtar = :anahtar WHERE kimlik = :kimlik")
     suspend fun anahtar(kimlik: String, anahtar: String?)
 
+    @Query("UPDATE indirmeler SET durum = 'tamam', dosyaYolu = :yol, boyut = :boyut, ilerleme = 100 WHERE kimlik = :kimlik")
+    suspend fun tamamla(kimlik: String, yol: String, boyut: Long)
+
     @Query("DELETE FROM indirmeler WHERE kimlik = :kimlik")
     suspend fun sil(kimlik: String)
 }
@@ -138,7 +144,7 @@ interface OturumDao {
 
 @Database(
     entities = [Indirme::class, KuyrukOgesi::class, GecmisKaydi::class, Oturum::class],
-    version = 2,
+    version = 3,
     exportSchema = false
 )
 abstract class VdpDb : RoomDatabase() {
@@ -150,13 +156,22 @@ abstract class VdpDb : RoomDatabase() {
     companion object {
         private const val AD = "vdp.db"
 
-        // Sürüm 1'den 2'ye: indirme kaydına oynatma alanları eklenir
-        private val GOC = object : Migration(1, 2) {
+        // Sürüm 1'den 2'ye: oynatma alanları eklenir
+        private val GOC_2 = object : Migration(1, 2) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE indirmeler ADD COLUMN ilerleme INTEGER NOT NULL DEFAULT 0")
                 db.execSQL("ALTER TABLE indirmeler ADD COLUMN mpd TEXT")
                 db.execSQL("ALTER TABLE indirmeler ADD COLUMN lisans TEXT")
                 db.execSQL("ALTER TABLE indirmeler ADD COLUMN anahtar TEXT")
+            }
+        }
+
+        // Sürüm 2'den 3'e: parça seçimleri eklenir
+        private val GOC_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE indirmeler ADD COLUMN sesler TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE indirmeler ADD COLUMN altyazilar TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE indirmeler ADD COLUMN yukseklik INTEGER NOT NULL DEFAULT 1080")
             }
         }
 
@@ -169,7 +184,7 @@ abstract class VdpDb : RoomDatabase() {
                     context.applicationContext,
                     VdpDb::class.java,
                     AD
-                ).addMigrations(GOC).build().also { ornek = it }
+                ).addMigrations(GOC_2, GOC_3).build().also { ornek = it }
             }
         }
     }
