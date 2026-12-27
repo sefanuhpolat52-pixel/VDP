@@ -19,31 +19,34 @@ sealed interface PrimeSonuc<out T> {
 // Oynatma kaynağı Python tarafından çözülür
 object PrimeRepository {
 
-    // Aynı başlığın kaynağı 10 dakika yeniden kullanılır; oynatıcı ve indirme ayrı ayrı istemez
+    private val kaziyici = PrimeKaziyici()
+
+    // Aynı başlığın kaynağı 10 dakika yeniden kullanılır
+    // Böylece oynatıcı ve indirme ayrı ayrı istek atmaz
     private const val KAYNAK_TTL = 10 * 60_000L
     private const val KAYNAK_SINIR = 12
     private val kaynakBellek = LinkedHashMap<String, Pair<Long, PrimeKaynak>>()
 
-    private fun kaynakOku(kimlik: String): PrimeKaynak? = synchronized(kaynakBellek) {
-        val kayit = kaynakBellek[kimlik] ?: return null
+    private fun kaynakOku(anahtar: String): PrimeKaynak? = synchronized(kaynakBellek) {
+        val kayit = kaynakBellek[anahtar] ?: return null
         if (System.currentTimeMillis() - kayit.first > KAYNAK_TTL) {
-            kaynakBellek.remove(kimlik)
+            kaynakBellek.remove(anahtar)
             return null
         }
         kayit.second
     }
 
-    private fun kaynakYaz(kimlik: String, kaynak: PrimeKaynak) = synchronized(kaynakBellek) {
-        kaynakBellek.remove(kimlik)
-        kaynakBellek[kimlik] = System.currentTimeMillis() to kaynak
+    private fun kaynakYaz(anahtar: String, kaynak: PrimeKaynak) = synchronized(kaynakBellek) {
+        kaynakBellek.remove(anahtar)
+        kaynakBellek[anahtar] = System.currentTimeMillis() to kaynak
         while (kaynakBellek.size > KAYNAK_SINIR) {
             val ilk = kaynakBellek.keys.firstOrNull() ?: break
             kaynakBellek.remove(ilk)
         }
     }
 
+    // Önbelleği elle boşaltır
     fun kaynakTemizle() = synchronized(kaynakBellek) { kaynakBellek.clear() }
-    private val kaziyici = PrimeKaziyici()
 
     // Python çağrısının sonucu
     private sealed interface PySonuc {
@@ -132,18 +135,29 @@ object PrimeRepository {
     }
 
     // Oynatma kaynağı: MPD, lisans adresi, ses ve altyazılar
-    suspend fun kaynak(context: Context, kimlik: String): PrimeSonuc<PrimeKaynak> {
+    // tur: Feature ya da Episode; ses: istenen ses kimliği (all = hepsi)
+    suspend fun kaynak(
+        context: Context,
+        kimlik: String,
+        tur: String = "",
+        ses: String = "all"
+    ): PrimeSonuc<PrimeKaynak> {
         if (kimlik.isBlank()) return PrimeSonuc.Hata("Kimlik boş")
         if (!PrimeSession.varMi(context)) return PrimeSonuc.OturumBitti
+
+        val anahtar = if (ses == "all" || ses.isBlank()) kimlik else "$kimlik|$ses"
+        kaynakOku(anahtar)?.let { return PrimeSonuc.Basarili(it) }
 
         val cerez = PrimeSession.cerez(context) ?: return PrimeSonuc.OturumBitti
         PythonBridge.baslat(context)
 
-        val argumanlar = mapOf(
-            "kimlik" to kimlik,
-            "cerez" to cerez,
-            "ua" to PrimeSession.MASAUSTU_UA
-        )
+        val argumanlar = buildMap {
+            put("kimlik", kimlik)
+            put("cerez", cerez)
+            put("ua", PrimeSession.MASAUSTU_UA)
+            if (tur.isNotBlank()) put("tur", tur)
+            if (ses.isNotBlank()) put("ses", ses)
+        }
 
         val sonuc = withTimeoutOrNull(PY_SINIR) { pyCagir("kaynak", argumanlar) }
             ?: return PrimeSonuc.Hata("Kaynak isteği zaman aşımına uğradı")
@@ -156,18 +170,15 @@ object PrimeRepository {
                 val mpd = veri.optString("mpd")
                 if (mpd.isBlank()) return PrimeSonuc.Hata("MPD adresi yanıtta yok")
 
-                PrimeSonuc.Basarili(
-                    val cozulen = PrimeKaynak(
+                val cozulen = PrimeKaynak(
                     mpd = mpd,
                     lisans = veri.optString("lisans"),
                     pssh = veri.optString("pssh"),
                     sesler = veri.optJSONArray("sesler").oku { it.sesOku() },
                     altyazilar = veri.optJSONArray("altyazilar").oku { it.altyaziOku() }
                 )
-                kaynakYaz(kimlik, cozulen)
+                kaynakYaz(anahtar, cozulen)
                 PrimeSonuc.Basarili(cozulen)
-                    )
-                )
             }
         }
     }
