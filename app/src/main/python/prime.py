@@ -530,6 +530,106 @@ def _detay(yazici, argumanlar):
     })
 
 
+# Manifest ve lisans adreslerinin yanitta gecebilecegi anahtarlar
+MANIFEST_ANAHTARLARI = (
+    "manifest", "manifesturl", "mpd", "mpdurl",
+    "dashmanifest", "dashmanifesturl", "playbackurl",
+)
+LISANS_ANAHTARLARI = ("license", "licenseurl", "widevinelicenseurl", "drmlicenseurl")
+
+
+def _adres(deger):
+    # Deger duz metin olabilir ya da {"url": ...} gibi bir nesne
+    if isinstance(deger, str):
+        return deger if deger.startswith("http") else ""
+    if isinstance(deger, dict):
+        for anahtar in ("url", "manifestUrl", "licenseUrl", "value", "src"):
+            ic = deger.get(anahtar)
+            if isinstance(ic, str) and ic.startswith("http"):
+                return ic
+    return ""
+
+
+def _hata_metni(veri):
+    # Yanit 200 gelse de icinde hata listesi olabilir; sebep kaybolmasin
+    hatalar = veri.get("errors") if isinstance(veri, dict) else None
+    if not isinstance(hatalar, list) or not hatalar:
+        return ""
+    parcalar = []
+    for hata in hatalar[:3]:
+        if isinstance(hata, dict):
+            metin = hata.get("message") or hata.get("code") or ""
+            if metin:
+                parcalar.append(str(metin))
+        elif isinstance(hata, str):
+            parcalar.append(hata)
+    return " | ".join(parcalar)
+
+
+def _kaynak_coz(veri):
+    # Derinligi bilinmeyen yanitta manifest, lisans, pssh, ses ve altyazi toplanir
+    sonuc = {"mpd": "", "pssh": "", "lisans": "", "sesler": [], "altyazilar": []}
+    yigin = [veri]
+
+    while yigin:
+        dugum = yigin.pop()
+        if isinstance(dugum, list):
+            yigin.extend(dugum)
+            continue
+        if not isinstance(dugum, dict):
+            continue
+
+        for anahtar, deger in dugum.items():
+            anahtar = str(anahtar).lower()
+
+            if anahtar in MANIFEST_ANAHTARLARI:
+                adres = _adres(deger)
+                if adres:
+                    # .mpd iceren adres her zaman tercih edilir
+                    if not sonuc["mpd"]:
+                        sonuc["mpd"] = adres
+                    elif ".mpd" in adres and ".mpd" not in sonuc["mpd"]:
+                        sonuc["mpd"] = adres
+
+            elif anahtar in LISANS_ANAHTARLARI:
+                adres = _adres(deger)
+                if adres and not sonuc["lisans"]:
+                    sonuc["lisans"] = adres
+
+            elif "pssh" in anahtar and isinstance(deger, str) and deger and not sonuc["pssh"]:
+                sonuc["pssh"] = deger
+
+            elif anahtar in ("audiotracks", "audiotracklist") and isinstance(deger, list):
+                for ses in deger:
+                    if isinstance(ses, dict):
+                        sonuc["sesler"].append({
+                            "id": str(ses.get("audioTrackId") or ""),
+                            "dil": str(ses.get("languageCode") or ""),
+                            "ad": str(ses.get("displayName") or ""),
+                        })
+
+            elif anahtar in ("subtitleurls", "subtitletracks") and isinstance(deger, list):
+                for alt in deger:
+                    if not isinstance(alt, dict):
+                        continue
+                    adres = ""
+                    for ic in (alt.get("timedTextUrls") or []):
+                        adres = _adres(ic)
+                        if adres:
+                            break
+                    if not adres:
+                        adres = _adres(alt)
+                    sonuc["altyazilar"].append({
+                        "dil": str(alt.get("languageCode") or ""),
+                        "ad": str(alt.get("displayName") or ""),
+                        "url": adres,
+                    })
+
+            yigin.append(deger)
+
+    return sonuc
+
+
 def _kaynak(yazici, argumanlar):
     # Oynatma ve indirme icin MPD, lisans adresi, PSSH, ses ve altyazi
     kimlik = argumanlar.get("kimlik") or ""
@@ -540,9 +640,8 @@ def _kaynak(yazici, argumanlar):
         olay(yazici, "oturum_bitti")
         return
 
-    params = {
+    temel = {
         "asin": kimlik,
-        "deviceTypeID": CIHAZLAR[1],
         "deviceID": cihaz_kimlik(),
         "marketplaceID": PAZAR,
         "format": "json",
@@ -564,78 +663,65 @@ def _kaynak(yazici, argumanlar):
         "desiredResources": "PlaybackUrls,SubtitleUrls,ForcedNarratives,TransitionTimecodes",
     }
 
-    kod = 0
-    govde = ""
-    for konak in KONAKLAR:
-        kod, govde = istek(konak + "/cdp/catalog/GetPlaybackResources", argumanlar, params)
-        if kod == 200 and govde:
-            break
+    sonuc = None
+    denemeler = []
+
+    # Once cerezle ayni cihaz kimligi, sonra bilinen cihaz kimligi denenir
+    for cihaz in (CIHAZLAR[1], CIHAZLAR[0]):
+        params = dict(temel)
+        params["deviceTypeID"] = cihaz
+
+        kod = 0
+        govde = ""
+        for konak in KONAKLAR:
+            kod, govde = istek(konak + "/cdp/catalog/GetPlaybackResources", argumanlar, params)
+            if kod == 200 and govde:
+                break
+            if kod in (401, 403):
+                break
+
         if kod in (401, 403):
+            olay(yazici, "oturum_bitti")
+            return
+        if kod != 200 or not govde:
+            denemeler.append("%s=kod %s" % (cihaz, kod))
+            continue
+
+        try:
+            veri = json.loads(govde)
+        except Exception:
+            denemeler.append("%s=okunamadi" % cihaz)
+            continue
+
+        cozum = _kaynak_coz(veri)
+        if cozum["mpd"]:
+            sonuc = cozum
             break
 
-    if kod in (401, 403):
-        olay(yazici, "oturum_bitti")
-        return
-    if kod != 200 or not govde:
-        olay(yazici, "hata", mesaj="Kaynak alınamadı (kod %s)" % kod)
-        return
+        denemeler.append("%s=%s" % (cihaz, _hata_metni(veri) or "manifest yok"))
 
-    try:
-        veri = json.loads(govde)
-    except Exception:
-        olay(yazici, "hata", mesaj="Kaynak yanıtı okunamadı")
+    if sonuc is None:
+        ayrinti = "; ".join(denemeler) or "yanit bos"
+        olay(yazici, "hata", mesaj="MPD adresi yanıtta yok (%s)" % ayrinti)
         return
 
-    sonuc = {"mpd": "", "pssh": "", "lisans": "", "sesler": [], "altyazilar": []}
-    yigin = [veri]
-    while yigin:
-        dugum = yigin.pop()
-        if isinstance(dugum, list):
-            yigin.extend(dugum)
-            continue
-        if not isinstance(dugum, dict):
-            continue
-        for anahtar, deger in dugum.items():
-            anahtar = anahtar.lower()
-            if isinstance(deger, str) and deger:
-                if anahtar in ("mpd", "manifesturl", "dashmanifesturl") and not sonuc["mpd"]:
-                    sonuc["mpd"] = deger
-                if anahtar in ("licenseurl", "widevinelicenseurl") and not sonuc["lisans"]:
-                    sonuc["lisans"] = deger
-                if "pssh" in anahtar and not sonuc["pssh"]:
-                    sonuc["pssh"] = deger
-            if isinstance(deger, list) and anahtar in ("audiotracks", "audiotracklist"):
-                for ses in deger:
-                    if isinstance(ses, dict):
-                        sonuc["sesler"].append({
-                            "id": str(ses.get("audioTrackId") or ""),
-                            "dil": str(ses.get("languageCode") or ""),
-                            "ad": str(ses.get("displayName") or ""),
-                        })
-            if isinstance(deger, list) and anahtar in ("subtitleurls", "subtitletracks"):
-                for alt in deger:
-                    if isinstance(alt, dict):
-                        sonuc["altyazilar"].append({
-                            "dil": str(alt.get("languageCode") or ""),
-                            "ad": str(alt.get("displayName") or ""),
-                            "url": str(alt.get("url") or ""),
-                        })
-            yigin.append(deger)
-
-    if not sonuc["mpd"]:
-        olay(yazici, "hata", mesaj="MPD adresi yanıtta yok")
-        return
-
-    # PSSH yanitta yoksa manifestin icinden okunur
-    if not sonuc["pssh"]:
-        kod2, mpd = istek(sonuc["mpd"], argumanlar)
-        if kod2 == 200 and mpd:
-            eslesme = re.search(r"<cenc:pssh[^>]*>([^<]+)</cenc:pssh>", mpd)
+    # PSSH yanitta yoksa manifestin icinden okunur; manifest metni sonra da gerekir
+    mpd_metni = ""
+    if not sonuc["pssh"] or not sonuc["lisans"]:
+        kod2, mpd_metni = istek(sonuc["mpd"], argumanlar)
+        if kod2 != 200:
+            mpd_metni = ""
+        if not sonuc["pssh"] and mpd_metni:
+            eslesme = re.search(r"<cenc:pssh[^>]*>([^<]+)</cenc:pssh>", mpd_metni)
             if eslesme:
                 sonuc["pssh"] = eslesme.group(1).strip()
 
-    olay(yazici, "bitti", veri=sonuc)
+    # Sifreli manifest varsa lisans adresi zorunlu
+    if not sonuc["lisans"] and "ContentProtection" in mpd_metni:
+        olay(yazici, "hata", mesaj="Manifest şifreli ama lisans adresi yanıtta yok")
+        return
 
+    olay(yazici, "bitti", veri=sonuc)
 
 def _calistir(yazici, bayrak, argumanlar_json):
     try:
