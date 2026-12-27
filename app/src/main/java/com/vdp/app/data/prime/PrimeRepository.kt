@@ -157,12 +157,15 @@ object PrimeRepository {
                 if (mpd.isBlank()) return PrimeSonuc.Hata("MPD adresi yanıtta yok")
 
                 PrimeSonuc.Basarili(
-                    PrimeKaynak(
-                        mpd = mpd,
-                        lisans = veri.optString("lisans"),
-                        pssh = veri.optString("pssh"),
-                        sesler = veri.optJSONArray("sesler").oku { it.sesOku() },
-                        altyazilar = veri.optJSONArray("altyazilar").oku { it.altyaziOku() }
+                    val cozulen = PrimeKaynak(
+                    mpd = mpd,
+                    lisans = veri.optString("lisans"),
+                    pssh = veri.optString("pssh"),
+                    sesler = veri.optJSONArray("sesler").oku { it.sesOku() },
+                    altyazilar = veri.optJSONArray("altyazilar").oku { it.altyaziOku() }
+                )
+                kaynakYaz(kimlik, cozulen)
+                PrimeSonuc.Basarili(cozulen)
                     )
                 )
             }
