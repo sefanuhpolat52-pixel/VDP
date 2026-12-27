@@ -43,6 +43,19 @@ object GuvenliTercihler {
         }.apply()
     }
 
+    // Oturumun katalogla doğrulandığı bilgisi
+    fun oturumOnayla(context: Context, platform: String) {
+        depo(context).edit().putBoolean("onay_$platform", true).apply()
+    }
+
+    fun oturumOnayli(context: Context, platform: String): Boolean {
+        return depo(context).getBoolean("onay_$platform", false)
+    }
+
+    fun oturumOnaySil(context: Context, platform: String) {
+        depo(context).edit().remove("onay_$platform").apply()
+    }
+
     fun cdmYoluYaz(context: Context, yol: String) {
         depo(context).edit().putString("cdm_yolu", yol).apply()
     }
