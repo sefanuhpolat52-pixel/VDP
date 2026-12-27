@@ -2,7 +2,10 @@ package com.vdp.app.data.prime
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.content.Intent
 import android.graphics.Bitmap
+import android.net.Uri
+import android.view.View
 import android.view.ViewGroup
 import android.webkit.CookieManager
 import android.webkit.WebChromeClient
@@ -14,13 +17,16 @@ import android.widget.FrameLayout
 
 // Prime sitesi tek bir WebView üzerinde yaşar
 // Ekran değişse de sayfa ve girilen bilgiler korunur, dönünce kaldığı yerden devam eder
-// Burada yoklama/zamanlayıcı yoktur; hiçbir şey kendi kendine ekran değiştirmez
 object PrimeGirisWeb {
 
     const val ADRES = "https://www.primevideo.com/gp/video/storefront"
 
     private var kap: FrameLayout? = null
     private var webView: WebView? = null
+
+    // Tam ekran video katmanı
+    private var tamEkran: View? = null
+    private var tamEkranGeri: WebChromeClient.CustomViewCallback? = null
 
     private var onDurum: ((String) -> Unit)? = null
     private var onIlerleme: ((Int) -> Unit)? = null
@@ -43,6 +49,18 @@ object PrimeGirisWeb {
 
     fun geri() {
         webView?.goBack()
+    }
+
+    // Açık sayfayı sistem tarayıcısında açar; WebView oynatamazsa kaçış yolu
+    fun hariciAc(context: Context) {
+        val adres = webView?.url ?: ADRES
+        try {
+            val niyet = Intent(Intent.ACTION_VIEW, Uri.parse(adres))
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            context.startActivity(niyet)
+        } catch (_: Exception) {
+            // Tarayıcı yoksa sessizce geç
+        }
     }
 
     // Kalıcı görünüm kabı; aynı kap her seferinde geri verilir
@@ -76,6 +94,35 @@ object PrimeGirisWeb {
         w.webChromeClient = object : WebChromeClient() {
             override fun onProgressChanged(gorsel: WebView, ilerleme: Int) {
                 onIlerleme?.invoke(ilerleme)
+            }
+
+            // Oynatıcı tam ekran katmanı ister; karşılık verilmezse video görünmez
+            override fun onShowCustomView(gorsel: View, geri: CustomViewCallback) {
+                val k = kap ?: return
+                if (tamEkran != null) {
+                    geri.onCustomViewHidden()
+                    return
+                }
+                tamEkran = gorsel
+                tamEkranGeri = geri
+                k.addView(
+                    gorsel,
+                    FrameLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.MATCH_PARENT
+                    )
+                )
+                webView?.visibility = View.GONE
+            }
+
+            override fun onHideCustomView() {
+                val k = kap ?: return
+                val gorsel = tamEkran ?: return
+                k.removeView(gorsel)
+                tamEkran = null
+                webView?.visibility = View.VISIBLE
+                tamEkranGeri?.onCustomViewHidden()
+                tamEkranGeri = null
             }
         }
 
@@ -123,6 +170,8 @@ object PrimeGirisWeb {
     // Görünümü tamamen kapatır
     fun birak() {
         cozuldu()
+        tamEkran = null
+        tamEkranGeri = null
         kap?.removeAllViews()
         webView?.destroy()
         webView = null
