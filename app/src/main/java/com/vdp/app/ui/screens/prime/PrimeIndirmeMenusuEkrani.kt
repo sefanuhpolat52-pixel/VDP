@@ -39,6 +39,7 @@ import androidx.compose.ui.unit.dp
 import com.vdp.app.data.indirme.IndirmeIstegi
 import com.vdp.app.data.indirme.IndirmeMotoru
 import com.vdp.app.data.model.Platform
+import com.vdp.app.data.prefs.AyarlarDeposu
 import com.vdp.app.data.prime.PrimeKaynak
 import com.vdp.app.data.prime.PrimeRepository
 import com.vdp.app.data.prime.PrimeSession
@@ -81,15 +82,26 @@ fun PrimeIndirmeMenusuEkrani(kimlik: String, baslik: String, onGeri: () -> Unit)
         when (val sonuc = PrimeRepository.kaynak(context, kimlik)) {
             is PrimeSonuc.Basarili -> {
                 kaynak = sonuc.veri
-                secenek = kaliteleriAl(context, sonuc.veri)
-                val liste = secenek
+                val liste = kaliteleriAl(context, sonuc.veri)
+                secenek = liste
                 if (liste != null && liste.kaliteler.isNotEmpty()) {
-                    yukseklik = liste.kaliteler.first().yukseklik
-                    val turkce = liste.sesler.firstOrNull { it.first.startsWith("tr") }
-                    sesSecim = setOf(turkce?.first ?: liste.sesler.firstOrNull()?.first ?: "")
-                        .filter { it.isNotBlank() }.toSet()
-                    val altTurkce = liste.altyazilar.firstOrNull { it.first.startsWith("tr") }
-                    altSecim = setOfNotNull(altTurkce?.first)
+                    // Ayardaki kalite tavanı aşılmaz
+                    val tavan = AyarlarDeposu.kalite(context)
+                    yukseklik = liste.kaliteler.firstOrNull { it.yukseklik <= tavan }?.yukseklik
+                        ?: liste.kaliteler.last().yukseklik
+
+                    val sesDili = AyarlarDeposu.varsayilanSes(context)
+                    val ses = liste.sesler.firstOrNull { it.first.startsWith(sesDili) }
+                        ?: liste.sesler.firstOrNull()
+                    sesSecim = setOfNotNull(ses?.first)
+
+                    altSecim = when (AyarlarDeposu.altyazi(context)) {
+                        AyarlarDeposu.ALTYAZI_HIC -> emptySet()
+                        AyarlarDeposu.ALTYAZI_KAPALI -> emptySet()
+                        else -> setOfNotNull(
+                            liste.altyazilar.firstOrNull { it.first.startsWith("tr") }?.first
+                        )
+                    }
                 }
             }
 
@@ -166,9 +178,7 @@ fun PrimeIndirmeMenusuEkrani(kimlik: String, baslik: String, onGeri: () -> Unit)
         val liste = secenek
 
         if (veri != null && liste != null) {
-            item {
-                Baslik("Kalite")
-            }
+            item { Baslik("Kalite") }
             items(liste.kaliteler.size) { sira ->
                 val kalite = liste.kaliteler[sira]
                 Row(
@@ -201,11 +211,7 @@ fun PrimeIndirmeMenusuEkrani(kimlik: String, baslik: String, onGeri: () -> Unit)
                         modifier = Modifier
                             .fillMaxWidth()
                             .clickable {
-                                sesSecim = if (ses.first in sesSecim) {
-                                    sesSecim - ses.first
-                                } else {
-                                    sesSecim + ses.first
-                                }
+                                sesSecim = if (ses.first in sesSecim) sesSecim - ses.first else sesSecim + ses.first
                             }
                             .padding(horizontal = Aralik.l, vertical = Aralik.xs),
                         verticalAlignment = Alignment.CenterVertically
@@ -213,11 +219,7 @@ fun PrimeIndirmeMenusuEkrani(kimlik: String, baslik: String, onGeri: () -> Unit)
                         Checkbox(
                             checked = ses.first in sesSecim,
                             onCheckedChange = {
-                                sesSecim = if (ses.first in sesSecim) {
-                                    sesSecim - ses.first
-                                } else {
-                                    sesSecim + ses.first
-                                }
+                                sesSecim = if (ses.first in sesSecim) sesSecim - ses.first else sesSecim + ses.first
                             }
                         )
                         Text(ses.second, color = Vdp.Metin)
@@ -233,11 +235,7 @@ fun PrimeIndirmeMenusuEkrani(kimlik: String, baslik: String, onGeri: () -> Unit)
                         modifier = Modifier
                             .fillMaxWidth()
                             .clickable {
-                                altSecim = if (alt.first in altSecim) {
-                                    altSecim - alt.first
-                                } else {
-                                    altSecim + alt.first
-                                }
+                                altSecim = if (alt.first in altSecim) altSecim - alt.first else altSecim + alt.first
                             }
                             .padding(horizontal = Aralik.l, vertical = Aralik.xs),
                         verticalAlignment = Alignment.CenterVertically
@@ -245,11 +243,7 @@ fun PrimeIndirmeMenusuEkrani(kimlik: String, baslik: String, onGeri: () -> Unit)
                         Checkbox(
                             checked = alt.first in altSecim,
                             onCheckedChange = {
-                                altSecim = if (alt.first in altSecim) {
-                                    altSecim - alt.first
-                                } else {
-                                    altSecim + alt.first
-                                }
+                                altSecim = if (alt.first in altSecim) altSecim - alt.first else altSecim + alt.first
                             }
                         )
                         Text(alt.second, color = Vdp.Metin)
@@ -290,7 +284,8 @@ fun PrimeIndirmeMenusuEkrani(kimlik: String, baslik: String, onGeri: () -> Unit)
         val istek = IndirmeIstegi(
             kimlik = kimlik,
             baslik = baslik,
-            dosyaAdi = baslik,
+            sezon = sezonNo(baslik),
+            bolum = bolumNo(baslik),
             mpd = veri.mpd,
             lisans = veri.lisans,
             pssh = veri.pssh,
@@ -331,6 +326,14 @@ private fun Baslik(metin: String) {
     )
 }
 
+// Başlıktan sezon numarası
+private fun sezonNo(baslik: String): Int =
+    Regex("S(\\d+)").find(baslik)?.groupValues?.get(1)?.toIntOrNull() ?: 1
+
+// Başlıktan bölüm numarası
+private fun bolumNo(baslik: String): Int =
+    Regex("E(\\d+)").find(baslik)?.groupValues?.get(1)?.toIntOrNull() ?: 1
+
 // Baytı okunur yazar
 private fun boyutYazi(bayt: Long): String {
     val mb = bayt / (1024.0 * 1024.0)
@@ -340,10 +343,9 @@ private fun boyutYazi(bayt: Long): String {
 // Python'dan kalite ve dil seçeneklerini ister
 private suspend fun kaliteleriAl(context: android.content.Context, veri: PrimeKaynak): Secenekler? {
     PythonBridge.baslat(context)
-    val cerez = PrimeSession.cerez(context) ?: ""
     val argumanlar = mapOf(
         "mpd" to veri.mpd,
-        "cerez" to cerez,
+        "cerez" to (PrimeSession.cerez(context) ?: ""),
         "ua" to PrimeSession.MASAUSTU_UA
     )
 
