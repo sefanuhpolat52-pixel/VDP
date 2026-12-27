@@ -32,6 +32,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.vdp.app.data.model.Platform
@@ -48,6 +49,7 @@ fun PrimeSiteEkrani(
     onUygulama: () -> Unit,
     onSifirla: () -> Unit
 ) {
+    val context = LocalContext.current
     var ilerleme by remember { mutableIntStateOf(0) }
     var yukleniyor by remember { mutableStateOf(false) }
     var sayfaHatasi by remember { mutableStateOf(false) }
@@ -106,7 +108,7 @@ fun PrimeSiteEkrani(
                 )
                 Text(
                     if (sayfaHatasi) {
-                        "Sayfa açılamadı. Yenile veya uygulama görünümünü dene."
+                        "Sayfa açılamadı. Yenile, tarayıcıda aç veya uygulama görünümünü dene."
                     } else {
                         "Prime'da gez, giriş yap. Hazır olunca uygulama görünümüne geç."
                     },
@@ -160,13 +162,19 @@ fun PrimeSiteEkrani(
                 },
                 modifier = Modifier.weight(1f)
             ) {
-                Text("Başka hesap")
+                Text("Başka hesap", maxLines = 1)
             }
             OutlinedButton(
                 onClick = { PrimeGirisWeb.yenidenYukle() },
                 modifier = Modifier.weight(1f)
             ) {
-                Text("Yenile")
+                Text("Yenile", maxLines = 1)
+            }
+            OutlinedButton(
+                onClick = { PrimeGirisWeb.hariciAc(context) },
+                modifier = Modifier.weight(1f)
+            ) {
+                Text("Tarayıcı", maxLines = 1)
             }
         }
 
