@@ -52,7 +52,7 @@ import com.vdp.app.data.prime.PrimeRaf
 import com.vdp.app.ui.theme.Aralik
 import com.vdp.app.ui.theme.Vdp
 
-// Prime ana sayfası: giriş kontrolü ve katalog
+// Prime ana sayfası: site ya da uygulama görünümü
 @Composable
 fun PrimeAnaEkrani(
     onBaslikSec: (String) -> Unit,
@@ -61,6 +61,7 @@ fun PrimeAnaEkrani(
     vm: PrimeViewModel = viewModel()
 ) {
     val durum by vm.durum.collectAsStateWithLifecycle()
+    val siteMesaji by vm.siteMesaji.collectAsStateWithLifecycle()
     val aramaSonuc by vm.arama.collectAsStateWithLifecycle()
     val detayDurum by vm.detay.collectAsStateWithLifecycle()
     var aramaMetni by rememberSaveable { mutableStateOf("") }
@@ -76,9 +77,9 @@ fun PrimeAnaEkrani(
     ) {
         when (val anlik = durum) {
 
-            is PrimeDurum.Giris -> PrimeGirisEkrani(
-                mesaj = anlik.mesaj,
-                onGiris = { vm.girisDogrula() },
+            PrimeDurum.Site -> PrimeSiteEkrani(
+                mesaj = siteMesaji,
+                onUygulama = { vm.uygulamayaGec() },
                 onSifirla = { vm.cikis() }
             )
 
@@ -94,23 +95,9 @@ fun PrimeAnaEkrani(
                     style = MaterialTheme.typography.bodySmall,
                     color = Vdp.Soluk
                 )
-            }
-
-            is PrimeDurum.Hata -> Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(Aralik.xl),
-                verticalArrangement = Arrangement.Center,
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                Text(
-                    anlik.mesaj,
-                    style = MaterialTheme.typography.titleSmall,
-                    color = Vdp.Metin
-                )
-                Spacer(Modifier.height(Aralik.m))
-                TextButton(onClick = { vm.baslat(true) }) {
-                    Text("Yeniden dene", color = Platform.PRIME.renk)
+                Spacer(Modifier.height(Aralik.s))
+                TextButton(onClick = { vm.siteyeDon() }) {
+                    Text("Siteye dön", color = Vdp.Soluk)
                 }
             }
 
@@ -119,6 +106,7 @@ fun PrimeAnaEkrani(
                 aramaSonuc = aramaSonuc,
                 aramaMetni = aramaMetni,
                 onTani = onTani,
+                onSite = { vm.siteyeDon() },
                 onArama = { metin ->
                     aramaMetni = metin
                     vm.ara(metin)
@@ -166,13 +154,14 @@ fun PrimeAnaEkrani(
     }
 }
 
-// Katalog gövdesi: başlık, arama kutusu, raflar veya arama sonuçları
+// Katalog gövdesi: üst şerit, arama kutusu, raflar veya arama sonuçları
 @Composable
 private fun Katalog(
     raflar: List<PrimeRaf>,
     aramaSonuc: List<PrimeBaslik>,
     aramaMetni: String,
     onTani: () -> Unit,
+    onSite: () -> Unit,
     onArama: (String) -> Unit,
     onAramaTemizle: () -> Unit,
     onSec: (String) -> Unit
@@ -181,7 +170,7 @@ private fun Katalog(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = Aralik.l, top = Aralik.s),
+                .padding(start = Aralik.l, end = Aralik.s, top = Aralik.s),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
@@ -190,6 +179,7 @@ private fun Katalog(
                 color = Vdp.Metin,
                 modifier = Modifier.weight(1f)
             )
+            TextButton(onClick = onSite) { Text("Site", color = Vdp.Soluk) }
             TextButton(onClick = onTani) { Text("Tanılama", color = Vdp.Soluk) }
         }
 
