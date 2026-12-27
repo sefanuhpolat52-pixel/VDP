@@ -12,6 +12,9 @@ object PrimeSession {
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 " +
             "(KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
 
+    // Onay anahtarı; şema değişince sürüm artırılır
+    private const val ONAY = "prime_v2"
+
     // Çerezlerin toplandığı ve yazıldığı adresler
     private val ADRESLER = listOf(
         "https://www.primevideo.com",
@@ -36,30 +39,27 @@ object PrimeSession {
         return harita
     }
 
-    // Gerçek oturum çerezi var mı
-    // Anonim ziyaretçide de at-main bulunur; bu yüzden session-token ya da profil çerezi aranır
+    // Giriş izlenimi verir; kapı değil, yalnızca bilgi
+    // Anonim ziyaretçide de session-token bulunur, bu yüzden av-profile de aranır
     fun girisVarMi(metin: String?): Boolean {
         if (metin.isNullOrBlank()) return false
         val harita = coz(metin)
 
+        if (harita["av-profile"].isNullOrBlank().not()) return true
+
         val jeton = harita["session-token"]
-        if (!jeton.isNullOrBlank() && jeton.length > 20) return true
-
         val ana = harita["at-main"]
-        val profil = harita["av-profile"]
-        if (!ana.isNullOrBlank() && ana.length > 20 && !profil.isNullOrBlank()) return true
-
-        return false
+        return !jeton.isNullOrBlank() && jeton.length > 40 && !ana.isNullOrBlank()
     }
 
     fun varMi(context: Context): Boolean = girisVarMi(cerez(context))
 
     // Oturum katalogla doğrulandı mı
-    fun onayli(context: Context): Boolean = GuvenliTercihler.oturumOnayli(context, "prime")
+    fun onayli(context: Context): Boolean = GuvenliTercihler.oturumOnayli(context, ONAY)
 
-    fun onayla(context: Context) = GuvenliTercihler.oturumOnayla(context, "prime")
+    fun onayla(context: Context) = GuvenliTercihler.oturumOnayla(context, ONAY)
 
-    fun onaySil(context: Context) = GuvenliTercihler.oturumOnaySil(context, "prime")
+    fun onaySil(context: Context) = GuvenliTercihler.oturumOnaySil(context, ONAY)
 
     // Tarayıcı kavanozundaki bütün çerezleri toplar
     fun topla(context: Context): Map<String, String> {
@@ -101,7 +101,7 @@ object PrimeSession {
         yonetici.flush()
     }
 
-    // Sadece kayıtlı kaydı siler, tarayıcı çerezlerine dokunmaz
+    // Sadece kaydı ve onayı siler, tarayıcı çerezlerine dokunmaz
     fun kaydiSil(context: Context) {
         GuvenliTercihler.cerezSil(context, "prime")
         onaySil(context)
