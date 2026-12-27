@@ -1,5 +1,6 @@
 # Prime Video katalog betiği
 # Kotlin tarafı "gorev" alanıyla hangi işin yapılacağını söyler.
+import base64
 import json
 import random
 import re
@@ -43,6 +44,13 @@ DETAY_YOLLAR = [
     "/cdp/catalog/GetTitleDetail",
     "/cdp/catalog/GetDetail",
 ]
+
+# Manifest ve lisans adreslerinin yanitta gecebilecegi anahtarlar
+MANIFEST_ANAHTARLARI = (
+    "manifest", "manifesturl", "mpd", "mpdurl",
+    "dashmanifest", "dashmanifesturl", "playbackurl",
+)
+LISANS_ANAHTARLARI = ("license", "licenseurl", "widevinelicenseurl", "drmlicenseurl")
 
 # Calisan konak, yol ve cihaz; oturum boyunca hatirlanir
 _CALISAN = None
@@ -530,14 +538,6 @@ def _detay(yazici, argumanlar):
     })
 
 
-# Manifest ve lisans adreslerinin yanitta gecebilecegi anahtarlar
-MANIFEST_ANAHTARLARI = (
-    "manifest", "manifesturl", "mpd", "mpdurl",
-    "dashmanifest", "dashmanifesturl", "playbackurl",
-)
-LISANS_ANAHTARLARI = ("license", "licenseurl", "widevinelicenseurl", "drmlicenseurl")
-
-
 def _adres(deger):
     # Deger duz metin olabilir ya da {"url": ...} gibi bir nesne
     if isinstance(deger, str):
@@ -568,7 +568,10 @@ def _hata_metni(veri):
 
 def _kaynak_coz(veri):
     # Derinligi bilinmeyen yanitta manifest, lisans, pssh, ses ve altyazi toplanir
-    sonuc = {"mpd": "", "pssh": "", "lisans": "", "sesler": [], "altyazilar": []}
+    sonuc = {
+        "mpd": "", "pssh": "", "lisans": "", "kidler": "",
+        "sesler": [], "altyazilar": [],
+    }
     yigin = [veri]
 
     while yigin:
@@ -631,7 +634,7 @@ def _kaynak_coz(veri):
 
 
 def _kaynak(yazici, argumanlar):
-    # Oynatma ve indirme icin MPD, lisans adresi, PSSH, ses ve altyazi
+    # Oynatma ve indirme icin MPD, lisans adresi, PSSH, KID, ses ve altyazi
     kimlik = argumanlar.get("kimlik") or ""
     if not kimlik:
         olay(yazici, "hata", mesaj="Kimlik boş")
@@ -639,6 +642,10 @@ def _kaynak(yazici, argumanlar):
     if not giris_var(argumanlar):
         olay(yazici, "oturum_bitti")
         return
+
+    ses = (argumanlar.get("ses") or "all").strip() or "all"
+    tur = (argumanlar.get("tur") or "").strip().lower()
+    malzeme = "Episode" if tur in ("episode", "bolum", "bölüm") else "Feature"
 
     temel = {
         "asin": kimlik,
@@ -655,10 +662,10 @@ def _kaynak(yazici, argumanlar):
         "deviceProtocolOverride": "Https",
         "deviceDrmOverride": "CENC",
         "deviceBitrateAdaptationsOverride": "CVBR,CBR",
-        "videoMaterialType": "Feature",
+        "videoMaterialType": malzeme,
         "supportedDRMKeyScheme": "DUAL_KEY",
         "subtitleFormat": "TTMLv2",
-        "audioTrackId": "all",
+        "audioTrackId": ses,
         "languageFeature": "MLFv2",
         "desiredResources": "PlaybackUrls,SubtitleUrls,ForcedNarratives,TransitionTimecodes",
     }
@@ -705,16 +712,25 @@ def _kaynak(yazici, argumanlar):
         olay(yazici, "hata", mesaj="MPD adresi yanıtta yok (%s)" % ayrinti)
         return
 
-    # PSSH yanitta yoksa manifestin icinden okunur; manifest metni sonra da gerekir
+    # PSSH ve KID yanitta yoksa manifestin icinden okunur
     mpd_metni = ""
-    if not sonuc["pssh"] or not sonuc["lisans"]:
+    if not sonuc["pssh"] or not sonuc["lisans"] or not sonuc["kidler"]:
         kod2, mpd_metni = istek(sonuc["mpd"], argumanlar)
         if kod2 != 200:
             mpd_metni = ""
-        if not sonuc["pssh"] and mpd_metni:
+
+    if mpd_metni:
+        if not sonuc["pssh"]:
             eslesme = re.search(r"<cenc:pssh[^>]*>([^<]+)</cenc:pssh>", mpd_metni)
             if eslesme:
                 sonuc["pssh"] = eslesme.group(1).strip()
+        if not sonuc["kidler"]:
+            kidler = []
+            for eslesme in re.finditer(r'default_KID="([0-9a-fA-F\-]{32,36})"', mpd_metni):
+                deger = eslesme.group(1).replace("-", "").lower()
+                if deger not in kidler:
+                    kidler.append(deger)
+            sonuc["kidler"] = ",".join(kidler)
 
     # Sifreli manifest varsa lisans adresi zorunlu
     if not sonuc["lisans"] and "ContentProtection" in mpd_metni:
@@ -722,6 +738,75 @@ def _kaynak(yazici, argumanlar):
         return
 
     olay(yazici, "bitti", veri=sonuc)
+
+
+def _lisans(yazici, argumanlar):
+    # pywidevine ile meydan okuma üretir, lisans sunucusuna gönderir, anahtarları döndürür
+    pssh = argumanlar.get("pssh") or ""
+    adres = argumanlar.get("lisans") or ""
+    cdm_yolu = argumanlar.get("cdm") or ""
+
+    if not pssh or not adres or not cdm_yolu:
+        olay(yazici, "hata", mesaj="PSSH, lisans adresi ya da CDM yolu eksik")
+        return
+    if not giris_var(argumanlar):
+        olay(yazici, "oturum_bitti")
+        return
+
+    try:
+        from pywidevine.cdm import Cdm as WidevineCdm
+        from pywidevine.device import Device
+        from pywidevine.pssh import PSSH
+    except Exception as hata:
+        olay(yazici, "hata", mesaj="pywidevine yüklenemedi: %s" % hata)
+        return
+
+    try:
+        cihaz = Device.load(cdm_yolu)
+        cdm = WidevineCdm.from_device(cihaz)
+        oturum = cdm.open()
+    except Exception as hata:
+        olay(yazici, "hata", mesaj="CDM açılamadı: %s" % hata)
+        return
+
+    anahtarlar = []
+    try:
+        meydan = cdm.get_license_challenge(oturum, PSSH(pssh))
+        basliklar_lisans = basliklar(argumanlar)
+        basliklar_lisans["Content-Type"] = "application/octet-stream"
+
+        yanit = requests.post(adres, data=meydan, headers=basliklar_lisans, timeout=ZAMAN_ASIMI)
+        if yanit.status_code != 200:
+            olay(yazici, "hata", mesaj="Lisans isteği reddedildi (kod %s)" % yanit.status_code)
+            return
+
+        cdm.parse_license(oturum, base64.b64encode(yanit.content).decode())
+        for anahtar in cdm.get_keys(oturum):
+            if anahtar.type == "SIGNING":
+                continue
+            anahtarlar.append({
+                "kid": anahtar.kid.hex,
+                "anahtar": anahtar.key.hex(),
+                "tur": anahtar.type,
+            })
+    except Exception as hata:
+        olay(yazici, "hata", mesaj="Lisans çözülemedi: %s" % hata)
+        return
+    finally:
+        try:
+            cdm.close(oturum)
+        except Exception:
+            pass
+
+    if not anahtarlar:
+        olay(yazici, "hata", mesaj="Lisans anahtar döndürmedi")
+        return
+
+    olay(yazici, "bitti", veri={
+        "anahtarlar": anahtarlar,
+        "kidler": [anahtar["kid"] for anahtar in anahtarlar],
+    })
+
 
 def _calistir(yazici, bayrak, argumanlar_json):
     try:
@@ -742,6 +827,8 @@ def _calistir(yazici, bayrak, argumanlar_json):
         _detay(yazici, argumanlar)
     elif gorev == "kaynak":
         _kaynak(yazici, argumanlar)
+    elif gorev == "lisans":
+        _lisans(yazici, argumanlar)
     else:
         olay(yazici, "hata", mesaj="Bilinmeyen görev: " + gorev)
 
