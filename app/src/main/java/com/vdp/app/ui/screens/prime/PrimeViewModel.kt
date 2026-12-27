@@ -4,17 +4,22 @@ import android.app.Application
 import android.content.Context
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.vdp.app.data.prime.KisiselOge
 import com.vdp.app.data.prime.PrimeBaslik
 import com.vdp.app.data.prime.PrimeDetay
+import com.vdp.app.data.prime.PrimeKisisel
 import com.vdp.app.data.prime.PrimeRaf
 import com.vdp.app.data.prime.PrimeRepository
 import com.vdp.app.data.prime.PrimeSession
 import com.vdp.app.data.prime.PrimeSonuc
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 // Prime ekranının durumu
 // Site varsayılandır; katalog yalnızca istendiğinde denenir
@@ -35,7 +40,6 @@ sealed interface PrimeDetayDurum {
 class PrimeViewModel(uygulama: Application) : AndroidViewModel(uygulama) {
 
     // Yalnızca daha önce katalogla doğrulanmış oturum varsa doğrudan yüklemeye geçilir
-    // Doğrulanmamış her durumda site açılır; katalog yazısı ekrana basılmaz
     private val _durum = MutableStateFlow<PrimeDurum>(
         if (PrimeSession.onayli(uygulama) && PrimeSession.varMi(uygulama)) {
             PrimeDurum.Yukleniyor
@@ -55,6 +59,18 @@ class PrimeViewModel(uygulama: Application) : AndroidViewModel(uygulama) {
     private val _detay = MutableStateFlow<PrimeDetayDurum>(PrimeDetayDurum.Yok)
     val detay: StateFlow<PrimeDetayDurum> = _detay.asStateFlow()
 
+    // Listem
+    private val _liste = MutableStateFlow<List<KisiselOge>>(emptyList())
+    val liste: StateFlow<List<KisiselOge>> = _liste.asStateFlow()
+
+    // Son izlenenler
+    private val _son = MutableStateFlow<List<KisiselOge>>(emptyList())
+    val son: StateFlow<List<KisiselOge>> = _son.asStateFlow()
+
+    // Son aramalar
+    private val _aramalar = MutableStateFlow<List<String>>(emptyList())
+    val aramalar: StateFlow<List<String>> = _aramalar.asStateFlow()
+
     private var aramaIsi: Job? = null
     private var detayIsi: Job? = null
     private var katalogIsi: Job? = null
@@ -67,8 +83,68 @@ class PrimeViewModel(uygulama: Application) : AndroidViewModel(uygulama) {
         katalogIsi = viewModelScope.launch { yukle(getApplication()) }
     }
 
+    // Listem, son izlenenler ve son aramalar disketten okunur
+    fun kisiselYukle() {
+        viewModelScope.launch {
+            val context = getApplication<Application>()
+            val uc = withContext(Dispatchers.IO) {
+                Triple(
+                    PrimeKisisel.liste(context),
+                    PrimeKisisel.son(context),
+                    PrimeKisisel.aramalar(context)
+                )
+            }
+            _liste.value = uc.first
+            _son.value = uc.second
+            _aramalar.value = uc.third
+        }
+    }
+
+    // Listeme ekle / çıkar
+    fun listeDegistir(kimlik: String, ad: String, kapak: String) {
+        if (kimlik.isBlank()) return
+        viewModelScope.launch {
+            val context = getApplication<Application>()
+            withContext(Dispatchers.IO) {
+                PrimeKisisel.listeDegistir(context, KisiselOge(kimlik, ad, kapak))
+            }
+            _liste.value = withContext(Dispatchers.IO) { PrimeKisisel.liste(context) }
+        }
+    }
+
+    // Son izlenenlere yazar
+    private fun sonEkle(kimlik: String, ad: String, kapak: String) {
+        viewModelScope.launch {
+            val context = getApplication<Application>()
+            withContext(Dispatchers.IO) { PrimeKisisel.sonEkle(context, KisiselOge(kimlik, ad, kapak)) }
+            _son.value = withContext(Dispatchers.IO) { PrimeKisisel.son(context) }
+        }
+    }
+
+    fun sonTemizle() {
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) { PrimeKisisel.sonTemizle(getApplication()) }
+            _son.value = emptyList()
+        }
+    }
+
+    // Arama terimini geçmişe yazar
+    fun aramaKaydet(terim: String) {
+        viewModelScope.launch {
+            val context = getApplication<Application>()
+            withContext(Dispatchers.IO) { PrimeKisisel.aramaEkle(context, terim) }
+            _aramalar.value = withContext(Dispatchers.IO) { PrimeKisisel.aramalar(context) }
+        }
+    }
+
+    fun aramalariTemizle() {
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) { PrimeKisisel.aramaTemizle(getApplication()) }
+            _aramalar.value = emptyList()
+        }
+    }
+
     // "Uygulama görünümü" düğmesi: çerezleri alır ve kataloğu dener
-    // Doğrulayıcı tek şey bu denemedir; çerez tahmini kapı değildir
     fun uygulamayaGec() {
         val context = getApplication<Application>()
         val harita = PrimeSession.topla(context)
@@ -120,7 +196,7 @@ class PrimeViewModel(uygulama: Application) : AndroidViewModel(uygulama) {
         }
     }
 
-    // Arama yapar, önceki aramayı iptal eder
+    // Arama yapar; her tuşta istek atılmaz, 350 ms beklenir
     fun ara(metin: String) {
         val terim = metin.trim()
         aramaIsi?.cancel()
@@ -131,6 +207,7 @@ class PrimeViewModel(uygulama: Application) : AndroidViewModel(uygulama) {
         }
 
         aramaIsi = viewModelScope.launch {
+            delay(350)
             val sonuc = PrimeRepository.ara(getApplication(), terim)
             if (sonuc is PrimeSonuc.Basarili) _arama.value = sonuc.veri
         }
@@ -143,9 +220,10 @@ class PrimeViewModel(uygulama: Application) : AndroidViewModel(uygulama) {
     }
 
     // Detay katmanını açar
-    fun detayAc(kimlik: String) {
+    fun detayAc(kimlik: String, ad: String, kapak: String) {
         if (kimlik.isBlank()) return
         detayIsi?.cancel()
+        sonEkle(kimlik, ad, kapak)
 
         _detay.value = PrimeDetayDurum.Yukleniyor
         detayIsi = viewModelScope.launch {
