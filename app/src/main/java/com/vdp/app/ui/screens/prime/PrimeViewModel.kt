@@ -34,7 +34,14 @@ sealed interface PrimeDetayDurum {
 
 class PrimeViewModel(uygulama: Application) : AndroidViewModel(uygulama) {
 
-    private val _durum = MutableStateFlow<PrimeDurum>(PrimeDurum.Yukleniyor)
+    // Onaylı oturum varsa doğrudan yüklemeye geçilir, yoksa giriş ekranı açılır
+    private val _durum = MutableStateFlow<PrimeDurum>(
+        if (PrimeSession.varMi(uygulama) && PrimeSession.onayli(uygulama)) {
+            PrimeDurum.Yukleniyor
+        } else {
+            PrimeDurum.Giris()
+        }
+    )
     val durum: StateFlow<PrimeDurum> = _durum.asStateFlow()
 
     private val _arama = MutableStateFlow<List<PrimeBaslik>>(emptyList())
@@ -47,15 +54,17 @@ class PrimeViewModel(uygulama: Application) : AndroidViewModel(uygulama) {
     private var detayIsi: Job? = null
     private var katalogIsi: Job? = null
 
-    // Kataloğu yükler; gerçek oturum yoksa giriş ekranında kalır
+    // Katalog yüklemesini başlatır
+    // Yalnızca ilk açılışta ya da zorlanınca çalışır; giriş ekranında kendiliğinden yükleme olmaz
     fun baslat(zorla: Boolean = false) {
         val context = getApplication<Application>()
 
-        if (!PrimeSession.varMi(context)) {
-            if (_durum.value !is PrimeDurum.Giris) _durum.value = PrimeDurum.Giris()
+        if (!zorla && _durum.value !is PrimeDurum.Yukleniyor) return
+
+        if (!PrimeSession.varMi(context) || !PrimeSession.onayli(context)) {
+            _durum.value = PrimeDurum.Giris()
             return
         }
-        if (_durum.value is PrimeDurum.Hazir && !zorla) return
         if (katalogIsi?.isActive == true) return
 
         katalogIsi = viewModelScope.launch { yukle(context) }
@@ -88,6 +97,7 @@ class PrimeViewModel(uygulama: Application) : AndroidViewModel(uygulama) {
                 if (sonuc.veri.isEmpty()) {
                     _durum.value = PrimeDurum.Giris("Katalog boş döndü. Tekrar dene.")
                 } else {
+                    PrimeSession.onayla(context)
                     _durum.value = PrimeDurum.Hazir(sonuc.veri)
                 }
             }
@@ -95,7 +105,7 @@ class PrimeViewModel(uygulama: Application) : AndroidViewModel(uygulama) {
             is PrimeSonuc.Hata -> _durum.value = PrimeDurum.Hata(sonuc.mesaj)
 
             PrimeSonuc.OturumBitti -> {
-                // Tarayıcı çerezleri korunur, sadece kayıt düşürülür
+                // Tarayıcı çerezleri korunur, sadece kayıt ve onay düşürülür
                 PrimeSession.kaydiSil(context)
                 _durum.value = PrimeDurum.Giris("Oturum doğrulanamadı, yeniden giriş yap.")
             }
