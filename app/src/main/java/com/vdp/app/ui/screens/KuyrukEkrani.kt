@@ -2,7 +2,6 @@ package com.vdp.app.ui.screens
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -30,6 +29,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -43,11 +43,13 @@ import com.vdp.app.data.indirme.IndirmeMotoru
 import com.vdp.app.ui.theme.Aralik
 import com.vdp.app.ui.theme.Vdp
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 // Kuyruk: tek indirme kuralı, sıralama, duraklatma ve iptal
 @Composable
 fun KuyrukEkrani() {
     val context = LocalContext.current
+    val kapsam = rememberCoroutineScope()
     var ogeler by remember { mutableStateOf<List<Indirme>>(emptyList()) }
 
     // Liste her saniye tazelenir
@@ -64,6 +66,7 @@ fun KuyrukEkrani() {
 
     val aktif = ogeler.firstOrNull { it.durum == "iniyor" }
     val bekleyen = ogeler.filter { it.durum != "iniyor" }
+    val hataliVar = ogeler.any { it.durum == "hata" }
 
     LazyColumn(
         modifier = Modifier
@@ -92,6 +95,17 @@ fun KuyrukEkrani() {
             }
         }
 
+        if (hataliVar) {
+            item {
+                TextButton(
+                    onClick = { kapsam.launch { IndirmeKuyrugu.hatlilariTekrarDene(context) } },
+                    modifier = Modifier.padding(horizontal = Aralik.s)
+                ) {
+                    Text("Hatalıları tekrar dene", color = Vdp.Vurgu)
+                }
+            }
+        }
+
         if (ogeler.isEmpty()) {
             item {
                 Column(
@@ -113,13 +127,13 @@ fun KuyrukEkrani() {
 
         aktif?.let { kayit ->
             item { Baslik("İndiriliyor") }
-            item { Oge(kayit, aktif = true) }
+            item { Oge(kayit, aktif = true, kapsam = kapsam) }
         }
 
         if (bekleyen.isNotEmpty()) {
             item { Baslik("Sırada") }
             items(bekleyen.size) { sira ->
-                Oge(bekleyen[sira], aktif = false)
+                Oge(bekleyen[sira], aktif = false, kapsam = kapsam)
             }
         }
     }
@@ -127,7 +141,11 @@ fun KuyrukEkrani() {
 
 // Tek kuyruk satırı
 @Composable
-private fun Oge(kayit: Indirme, aktif: Boolean) {
+private fun Oge(
+    kayit: Indirme,
+    aktif: Boolean,
+    kapsam: kotlinx.coroutines.CoroutineScope
+) {
     val context = LocalContext.current
 
     Column(
@@ -157,10 +175,10 @@ private fun Oge(kayit: Indirme, aktif: Boolean) {
             }
 
             if (!aktif && kayit.durum != "hata") {
-                IconButton(onClick = { IndirmeKuyrugu.yukari(context, kayit.kimlik) }) {
+                IconButton(onClick = { kapsam.launch { IndirmeKuyrugu.yukari(context, kayit.kimlik) } }) {
                     Icon(Icons.Filled.ArrowUpward, "Yukarı", tint = Vdp.Soluk, modifier = Modifier.size(18.dp))
                 }
-                IconButton(onClick = { IndirmeKuyrugu.asagi(context, kayit.kimlik) }) {
+                IconButton(onClick = { kapsam.launch { IndirmeKuyrugu.asagi(context, kayit.kimlik) } }) {
                     Icon(Icons.Filled.ArrowDownward, "Aşağı", tint = Vdp.Soluk, modifier = Modifier.size(18.dp))
                 }
             }
@@ -170,12 +188,12 @@ private fun Oge(kayit: Indirme, aktif: Boolean) {
                     Icon(Icons.Filled.Pause, "Duraklat", tint = Vdp.Metin, modifier = Modifier.size(20.dp))
                 }
             } else if (kayit.durum == "duraklatildi" || kayit.durum == "hata") {
-                IconButton(onClick = { IndirmeKuyrugu.devam(context, kayit.kimlik) }) {
+                IconButton(onClick = { kapsam.launch { IndirmeKuyrugu.devam(context, kayit.kimlik) } }) {
                     Icon(Icons.Filled.PlayArrow, "Devam", tint = Vdp.Metin, modifier = Modifier.size(20.dp))
                 }
             }
 
-            IconButton(onClick = { IndirmeKuyrugu.iptal(context, kayit.kimlik) }) {
+            IconButton(onClick = { kapsam.launch { IndirmeKuyrugu.iptal(context, kayit.kimlik) } }) {
                 Icon(Icons.Filled.Close, "İptal", tint = Vdp.Hata, modifier = Modifier.size(20.dp))
             }
         }
