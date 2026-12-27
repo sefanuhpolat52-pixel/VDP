@@ -1,45 +1,45 @@
-e: file:///home/runner/work/VDP/VDP/app/src/main/java/com/vdp/app/data/prime/PrimeIndirme.kt:25:44 Unresolved reference 'NoOpScheduler'.
-e: file:///home/runner/work/VDP/VDP/app/src/main/java/com/vdp/app/data/prime/PrimeIndirme.kt:76:23 Unresolved reference 'Factory'.
-e: file:///home/runner/work/VDP/VDP/app/src/main/java/com/vdp/app/data/prime/PrimeIndirme.kt:80:17 Unresolved reference 'NoOpScheduler'.
-e: file:///home/runner/work/VDP/VDP/app/src/main/java/com/vdp/app/data/prime/PrimeIndirme.kt:86:40 Unresolved reference 'cache'.
-e: file:///home/runner/work/VDP/VDP/app/src/main/java/com/vdp/app/data/prime/PrimeIndirme.kt:111:46 Unresolved reference 'NoOpScheduler'.
-e: file:///home/runner/work/VDP/VDP/app/src/main/java/com/vdp/app/data/prime/PrimeIndirme.kt:123:13 Null cannot be a value of a non-null type 'kotlin.collections.(Mutable)List<androidx.media3.exoplayer.offline.Download>'.
-e: file:///home/runner/work/VDP/VDP/app/src/main/java/com/vdp/app/data/prime/PrimeIndirme.kt:124:13 Argument type mismatch: actual type is 'kotlin.collections.MutableList<androidx.media3.exoplayer.offline.Download>', but 'kotlin.Int' was expected.
-e: file:///home/runner/work/VDP/VDP/app/src/main/java/com/vdp/app/data/prime/PrimeIndirme.kt:125:13 Too many arguments for 'fun buildProgressNotification(p0: Context, p1: Int, p2: PendingIntent?, p3: String?, p4: (MutableList<Download>..List<Download>), p5: Int): Notification'.
-e: file:///home/runner/work/VDP/VDP/app/src/main/java/com/vdp/app/data/prime/PrimeIndirme.kt:147:13 'onDownloadChanged' overrides nothing.
-e: file:///home/runner/work/VDP/VDP/app/src/main/java/com/vdp/app/data/prime/PrimeIndirme.kt:152:51 Unresolved reference 'drmKeySetId'.
-e: file:///home/runner/work/VDP/VDP/app/src/main/java/com/vdp/app/data/prime/PrimeIndirme.kt:153:52 Unresolved reference 'isNotEmpty'.
-e: file:///home/runner/work/VDP/VDP/app/src/main/java/com/vdp/app/data/prime/PrimeIndirme.kt:154:79 Argument type mismatch: actual type is 'kotlin.Any', but 'kotlin.ByteArray!' was expected.
-e: file:///home/runner/work/VDP/VDP/app/src/main/java/com/vdp/app/data/prime/PrimeIndirme.kt:159:13 'onDownloadRemoved' overrides nothing.
-e: file:///home/runner/work/VDP/VDP/app/src/main/java/com/vdp/app/data/prime/PrimeIndirme.kt:215:18 Unresolved reference 'addListener'.
-e: file:///home/runner/work/VDP/VDP/app/src/main/java/com/vdp/app/data/prime/PrimeIndirme.kt:215:54 Unresolved reference 'Listener'.
-e: file:///home/runner/work/VDP/VDP/app/src/main/java/com/vdp/app/data/prime/PrimeIndirme.kt:216:13 'onPrepared' overrides nothing.
-e: file:///home/runner/work/VDP/VDP/app/src/main/java/com/vdp/app/data/prime/PrimeIndirme.kt:220:13 'onPrepareError' overrides nothing.
-e: file:///home/runner/work/VDP/VDP/app/src/main/java/com/vdp/app/data/prime/PrimeIndirme.kt:226:29 No value passed for parameter 'p0'.
-e: file:///home/runner/work/VDP/VDP/app/src/main/java/com/vdp/app/data/prime/PrimeIndirme.kt:232:37 Unresolved reference 'mappedTrackGroups'.
-e: file:///home/runner/work/VDP/VDP/app/src/main/java/com/vdp/app/data/prime/PrimeIndirme.kt:232:76 Cannot infer type for this parameter. Please specify it explicitly.
-e: file:///home/runner/work/VDP/VDP/app/src/main/java/com/vdp/app/data/prime/PrimeIndirme.kt:233:26 Unresolved reference 'type'.
-e: file:///home/runner/work/VDP/VDP/app/src/main/java/com/vdp/app/data/prime/PrimeIndirme.kt:234:39 Unresolved reference 'length'.
-e: file:///home/runner/work/VDP/VDP/app/src/main/java/com/vdp/app/data/prime/PrimeIndirme.kt:234:58 Unresolved reference 'getTrackFormat'.
-e: file:///home/runner/work/VDP/VDP/app/src/main/java/com/vdp/app/data/prime/PrimeIndirme.kt:237:46 Unresolved reference 'length'.
-e: file:///home/runner/work/VDP/VDP/app/src/main/java/com/vdp/app/data/prime/PrimeIndirme.kt:237:67 Unresolved reference 'getTrackFormat'.
-e: file:///home/runner/work/VDP/VDP/app/src/main/java/com/vdp/app/data/prime/PrimeIndirme.kt:238:48 Argument type mismatch: actual type is 'androidx.media3.common.TrackSelectionOverride', but 'kotlin.Int' was expected.
-e: file:///home/runner/work/VDP/VDP/app/src/main/java/com/vdp/app/data/prime/PrimeIndirme.kt:238:48 No value passed for parameter 'p1'.
-e: file:///home/runner/work/VDP/VDP/app/src/main/java/com/vdp/app/data/prime/PrimeIndirme.kt:238:76 Unresolved reference 'mediaTrackGroup'.
-e: file:///home/runner/work/VDP/VDP/app/src/main/java/com/vdp/app/data/prime/PrimeIndirme.kt:244:26 Unresolved reference 'mappedTrackGroups'.
-e: file:///home/runner/work/VDP/VDP/app/src/main/java/com/vdp/app/data/prime/PrimeIndirme.kt:245:31 Unresolved reference 'it'.
-e: file:///home/runner/work/VDP/VDP/app/src/main/java/com/vdp/app/data/prime/PrimeIndirme.kt:246:22 Overload resolution ambiguity between candidates:
-e: file:///home/runner/work/VDP/VDP/app/src/main/java/com/vdp/app/data/prime/PrimeIndirme.kt:246:32 Cannot infer type for this parameter. Please specify it explicitly.
-e: file:///home/runner/work/VDP/VDP/app/src/main/java/com/vdp/app/data/prime/PrimeIndirme.kt:247:55 Argument type mismatch: actual type is 'kotlin.Function1<ERROR CLASS: Unknown return lambda parameter type, ERROR CLASS: Unknown return lambda parameter type>', but 'kotlin.Int' was expected.
-e: file:///home/runner/work/VDP/VDP/app/src/main/java/com/vdp/app/data/prime/PrimeIndirme.kt:247:57 Cannot infer type for this parameter. Please specify it explicitly.
-e: file:///home/runner/work/VDP/VDP/app/src/main/java/com/vdp/app/data/prime/PrimeIndirme.kt:247:72 Unresolved reference 'trackGroup'.
-e: file:///home/runner/work/VDP/VDP/app/src/main/java/com/vdp/app/data/prime/PrimeIndirme.kt:247:91 Unresolved reference 'mediaTrackGroup'.
-e: file:///home/runner/work/VDP/VDP/app/src/main/java/com/vdp/app/data/prime/PrimeIndirme.kt:251:34 Unresolved reference 'downloadRequest'.
+e: file:///home/runner/work/VDP/VDP/app/src/main/java/com/vdp/app/data/prime/PrimeIndirme.kt:15:41 Unresolved reference 'DefaultCacheFactory'.
+e: file:///home/runner/work/VDP/VDP/app/src/main/java/com/vdp/app/data/prime/PrimeIndirme.kt:51:26 Unresolved reference 'DefaultCacheFactory'.
+e: file:///home/runner/work/VDP/VDP/app/src/main/java/com/vdp/app/data/prime/PrimeIndirme.kt:64:37 Unresolved reference 'DefaultCacheFactory'.
+e: file:///home/runner/work/VDP/VDP/app/src/main/java/com/vdp/app/data/prime/PrimeIndirme.kt:82:18 Unresolved reference 'cache'.
+e: file:///home/runner/work/VDP/VDP/app/src/main/java/com/vdp/app/data/prime/PrimeIndirme.kt:102:1 Class 'PrimeIndirmeServisi' is not abstract and does not implement abstract base class member 'getScheduler'.
+e: file:///home/runner/work/VDP/VDP/app/src/main/java/com/vdp/app/data/prime/PrimeIndirme.kt:228:53 Argument type mismatch: actual type is 'kotlin.String', but 'kotlin.ByteArray?' was expected.
 e: file:///home/runner/work/VDP/VDP/app/src/main/java/com/vdp/app/ui/screens/prime/CevrimdisiOynatEkrani.kt:92:14 None of the following candidates is applicable:
 e: file:///home/runner/work/VDP/VDP/app/src/main/java/com/vdp/app/ui/screens/prime/CevrimdisiOynatEkrani.kt:93:14 Unresolved reference 'setMimeType'.
-e: file:///home/runner/work/VDP/VDP/app/src/main/java/com/vdp/app/ui/screens/prime/PrimeOynatici.kt:177:78 No value passed for parameter 'sesDili'.
-e: file:///home/runner/work/VDP/VDP/app/src/main/java/com/vdp/app/ui/screens/prime/PrimeOynatici.kt:177:78 No value passed for parameter 'altyaziAcik'.
+e: file:///home/runner/work/VDP/VDP/app/src/main/java/com/vdp/app/ui/screens/prime/PrimeIndirmeMenusuEkrani.kt:214:13 No parameter with name 'sesDili' found.
+e: file:///home/runner/work/VDP/VDP/app/src/main/java/com/vdp/app/ui/screens/prime/PrimeIndirmeMenusuEkrani.kt:215:13 No parameter with name 'altyaziAcik' found.
 ---
+  Downloading h11-0.16.0-py3-none-any.whl (37 kB)
+Collecting chaquopy-libffi>=3.3
+  Downloading https://chaquo.com/pypi-13.1/chaquopy-libffi/chaquopy_libffi-3.3-3-py3-none-android_24_arm64_v8a.whl (33 kB)
+Collecting pycparser
+  Downloading pycparser-3.12-py3-none-any.whl (62 kB)
+Collecting construct==2.8.8
+  Downloading construct-2.8.8.tar.gz (717 kB)
+Building wheels for collected packages: construct
+  Building wheel for construct (setup.py): started
+  Building wheel for construct (setup.py): finished with status 'done'
+  Created wheel for construct: filename=construct-2.8.8-py2.py3-none-any.whl size=69820 sha256=084f820fef6d440237d88a150f870ab709c8d297f36681e67beaaa80a97b3477
+  Stored in directory: /home/runner/.cache/chaquopy/pip/wheels/fd/fd/8b/eea42bfaccc9139ac91ac13ed93d741f32c4bb3eb6ed85671e
+Successfully built construct
+Installing collected packages: idna, certifi, charset-normalizer, urllib3, requests, typing-extensions, anyio, h11, httpcore, httpx, chaquopy-libffi, pycparser, cffi, cryptography, pycryptodome, protobuf, Unidecode, construct, pymp4, click, pywidevine, yt-dlp, pycryptodomex
+Successfully installed Unidecode-1.4.0 anyio-4.16.0 certifi-2026.11.20 cffi-1.17.1 chaquopy-libffi-3.3 charset-normalizer-3.5.3 click-8.5.1 construct-2.8.8 cryptography-42.0.8 h11-0.16.0 httpcore-1.0.9 httpx-0.29.0 idna-3.22 protobuf-4.25.9 pycparser-3.12 pycryptodome-3.21.0 pycryptodomex-3.21.0 pymp4-1.4.0 pywidevine-1.7.0 requests-2.34.2 typing-extensions-4.16.0 urllib3-2.8.1 yt-dlp-2026.12.12
+Warning: Failed to compile to .pyc format: buildPython version 3.14.4 is incompatible. See https://chaquo.com/chaquopy/doc/current/android.html#android-bytecode.
+
+> Task :app:mergeReleasePythonSources
+Warning: Failed to compile to .pyc format: buildPython version 3.14.4 is incompatible. See https://chaquo.com/chaquopy/doc/current/android.html#android-bytecode.
+
+> Task :app:generateReleasePythonProxies
+> Task :app:preBuild UP-TO-DATE
+> Task :app:preReleaseBuild UP-TO-DATE
+> Task :app:checkReleaseAarMetadata
+> Task :app:generateReleaseResValues FROM-CACHE
+> Task :app:mapReleaseSourceSetPaths
+> Task :app:generateReleaseResources FROM-CACHE
+> Task :app:mergeReleaseResources FROM-CACHE
+> Task :app:packageReleaseResources FROM-CACHE
+> Task :app:parseReleaseLocalResources FROM-CACHE
+> Task :app:createReleaseCompatibleScreenManifests
 > Task :app:extractDeepLinksRelease FROM-CACHE
 > Task :app:processReleaseMainManifest FROM-CACHE
 > Task :app:processReleaseManifest FROM-CACHE
@@ -51,17 +51,17 @@ e: file:///home/runner/work/VDP/VDP/app/src/main/java/com/vdp/app/ui/screens/pri
 > Task :app:mergeReleaseJniLibFolders
 > Task :app:mergeReleaseNativeLibs
 > Task :app:checkReleaseDuplicateClasses
-> Task :app:mergeReleaseStartupProfile
-> Task :app:mergeReleaseShaders
-> Task :app:mergeReleaseArtProfile
-> Task :app:compileReleaseShaders NO-SOURCE
-> Task :app:generateReleaseAssets UP-TO-DATE
 
 > Task :app:stripReleaseDebugSymbols
 Unable to strip the following libraries, packaging them as they are: libandroidx.graphics.path.so, libchaquopy_java.so, libcrypto_chaquopy.so, libcrypto_python.so, libpython3.11.so, libsqlite3_chaquopy.so, libsqlite3_python.so, libssl_chaquopy.so, libssl_python.so.
 
+> Task :app:mergeReleaseStartupProfile
+> Task :app:mergeReleaseArtProfile
 > Task :app:extractReleaseNativeSymbolTables FROM-CACHE
 > Task :app:mergeReleaseNativeDebugMetadata NO-SOURCE
+> Task :app:mergeReleaseShaders
+> Task :app:compileReleaseShaders NO-SOURCE
+> Task :app:generateReleaseAssets UP-TO-DATE
 > Task :app:generateReleasePythonMiscAssets
 > Task :app:generateReleasePythonRequirementsAssets
 > Task :app:generateReleasePythonSourceAssets
@@ -77,53 +77,22 @@ Unable to strip the following libraries, packaging them as they are: libandroidx
 > Task :app:writeReleaseSigningConfigVersions
 > Task :app:kspReleaseKotlin
 
-> Task :app:compileReleaseKotlin FAILED
-e: file:///home/runner/work/VDP/VDP/app/src/main/java/com/vdp/app/data/prime/PrimeIndirme.kt:25:44 Unresolved reference 'NoOpScheduler'.
-e: file:///home/runner/work/VDP/VDP/app/src/main/java/com/vdp/app/data/prime/PrimeIndirme.kt:76:23 Unresolved reference 'Factory'.
-e: file:///home/runner/work/VDP/VDP/app/src/main/java/com/vdp/app/data/prime/PrimeIndirme.kt:80:17 Unresolved reference 'NoOpScheduler'.
-e: file:///home/runner/work/VDP/VDP/app/src/main/java/com/vdp/app/data/prime/PrimeIndirme.kt:86:40 Unresolved reference 'cache'.
-e: file:///home/runner/work/VDP/VDP/app/src/main/java/com/vdp/app/data/prime/PrimeIndirme.kt:111:46 Unresolved reference 'NoOpScheduler'.
-e: file:///home/runner/work/VDP/VDP/app/src/main/java/com/vdp/app/data/prime/PrimeIndirme.kt:123:13 Null cannot be a value of a non-null type 'kotlin.collections.(Mutable)List<androidx.media3.exoplayer.offline.Download>'.
-e: file:///home/runner/work/VDP/VDP/app/src/main/java/com/vdp/app/data/prime/PrimeIndirme.kt:124:13 Argument type mismatch: actual type is 'kotlin.collections.MutableList<androidx.media3.exoplayer.offline.Download>', but 'kotlin.Int' was expected.
-e: file:///home/runner/work/VDP/VDP/app/src/main/java/com/vdp/app/data/prime/PrimeIndirme.kt:125:13 Too many arguments for 'fun buildProgressNotification(p0: Context, p1: Int, p2: PendingIntent?, p3: String?, p4: (MutableList<Download>..List<Download>), p5: Int): Notification'.
-e: file:///home/runner/work/VDP/VDP/app/src/main/java/com/vdp/app/data/prime/PrimeIndirme.kt:147:13 'onDownloadChanged' overrides nothing.
-e: file:///home/runner/work/VDP/VDP/app/src/main/java/com/vdp/app/data/prime/PrimeIndirme.kt:152:51 Unresolved reference 'drmKeySetId'.
-e: file:///home/runner/work/VDP/VDP/app/src/main/java/com/vdp/app/data/prime/PrimeIndirme.kt:153:52 Unresolved reference 'isNotEmpty'.
-e: file:///home/runner/work/VDP/VDP/app/src/main/java/com/vdp/app/data/prime/PrimeIndirme.kt:154:79 Argument type mismatch: actual type is 'kotlin.Any', but 'kotlin.ByteArray!' was expected.
-e: file:///home/runner/work/VDP/VDP/app/src/main/java/com/vdp/app/data/prime/PrimeIndirme.kt:159:13 'onDownloadRemoved' overrides nothing.
-e: file:///home/runner/work/VDP/VDP/app/src/main/java/com/vdp/app/data/prime/PrimeIndirme.kt:215:18 Unresolved reference 'addListener'.
-e: file:///home/runner/work/VDP/VDP/app/src/main/java/com/vdp/app/data/prime/PrimeIndirme.kt:215:54 Unresolved reference 'Listener'.
-e: file:///home/runner/work/VDP/VDP/app/src/main/java/com/vdp/app/data/prime/PrimeIndirme.kt:216:13 'onPrepared' overrides nothing.
-e: file:///home/runner/work/VDP/VDP/app/src/main/java/com/vdp/app/data/prime/PrimeIndirme.kt:220:13 'onPrepareError' overrides nothing.
-e: file:///home/runner/work/VDP/VDP/app/src/main/java/com/vdp/app/data/prime/PrimeIndirme.kt:226:29 No value passed for parameter 'p0'.
-e: file:///home/runner/work/VDP/VDP/app/src/main/java/com/vdp/app/data/prime/PrimeIndirme.kt:232:37 Unresolved reference 'mappedTrackGroups'.
-e: file:///home/runner/work/VDP/VDP/app/src/main/java/com/vdp/app/data/prime/PrimeIndirme.kt:232:76 Cannot infer type for this parameter. Please specify it explicitly.
-e: file:///home/runner/work/VDP/VDP/app/src/main/java/com/vdp/app/data/prime/PrimeIndirme.kt:233:26 Unresolved reference 'type'.
-e: file:///home/runner/work/VDP/VDP/app/src/main/java/com/vdp/app/data/prime/PrimeIndirme.kt:234:39 Unresolved reference 'length'.
-e: file:///home/runner/work/VDP/VDP/app/src/main/java/com/vdp/app/data/prime/PrimeIndirme.kt:234:58 Unresolved reference 'getTrackFormat'.
-e: file:///home/runner/work/VDP/VDP/app/src/main/java/com/vdp/app/data/prime/PrimeIndirme.kt:237:46 Unresolved reference 'length'.
-e: file:///home/runner/work/VDP/VDP/app/src/main/java/com/vdp/app/data/prime/PrimeIndirme.kt:237:67 Unresolved reference 'getTrackFormat'.
-e: file:///home/runner/work/VDP/VDP/app/src/main/java/com/vdp/app/data/prime/PrimeIndirme.kt:238:48 Argument type mismatch: actual type is 'androidx.media3.common.TrackSelectionOverride', but 'kotlin.Int' was expected.
-e: file:///home/runner/work/VDP/VDP/app/src/main/java/com/vdp/app/data/prime/PrimeIndirme.kt:238:48 No value passed for parameter 'p1'.
-e: file:///home/runner/work/VDP/VDP/app/src/main/java/com/vdp/app/data/prime/PrimeIndirme.kt:238:76 Unresolved reference 'mediaTrackGroup'.
-e: file:///home/runner/work/VDP/VDP/app/src/main/java/com/vdp/app/data/prime/PrimeIndirme.kt:244:26 Unresolved reference 'mappedTrackGroups'.
-e: file:///home/runner/work/VDP/VDP/app/src/main/java/com/vdp/app/data/prime/PrimeIndirme.kt:245:31 Unresolved reference 'it'.
-e: file:///home/runner/work/VDP/VDP/app/src/main/java/com/vdp/app/data/prime/PrimeIndirme.kt:246:22 Overload resolution ambiguity between candidates:
-fun <T> Iterable<T>.forEach(action: (T) -> Unit): Unit
-fun <K, V> Map<out K, V>.forEach(action: (Map.Entry<K, V>) -> Unit): Unit
-e: file:///home/runner/work/VDP/VDP/app/src/main/java/com/vdp/app/data/prime/PrimeIndirme.kt:246:32 Cannot infer type for this parameter. Please specify it explicitly.
-e: file:///home/runner/work/VDP/VDP/app/src/main/java/com/vdp/app/data/prime/PrimeIndirme.kt:247:55 Argument type mismatch: actual type is 'kotlin.Function1<ERROR CLASS: Unknown return lambda parameter type, ERROR CLASS: Unknown return lambda parameter type>', but 'kotlin.Int' was expected.
-e: file:///home/runner/work/VDP/VDP/app/src/main/java/com/vdp/app/data/prime/PrimeIndirme.kt:247:57 Cannot infer type for this parameter. Please specify it explicitly.
-e: file:///home/runner/work/VDP/VDP/app/src/main/java/com/vdp/app/data/prime/PrimeIndirme.kt:247:72 Unresolved reference 'trackGroup'.
-e: file:///home/runner/work/VDP/VDP/app/src/main/java/com/vdp/app/data/prime/PrimeIndirme.kt:247:91 Unresolved reference 'mediaTrackGroup'.
-e: file:///home/runner/work/VDP/VDP/app/src/main/java/com/vdp/app/data/prime/PrimeIndirme.kt:251:34 Unresolved reference 'downloadRequest'.
+> Task :app:compileReleaseKotlin
+e: file:///home/runner/work/VDP/VDP/app/src/main/java/com/vdp/app/data/prime/PrimeIndirme.kt:15:41 Unresolved reference 'DefaultCacheFactory'.
+e: file:///home/runner/work/VDP/VDP/app/src/main/java/com/vdp/app/data/prime/PrimeIndirme.kt:51:26 Unresolved reference 'DefaultCacheFactory'.
+e: file:///home/runner/work/VDP/VDP/app/src/main/java/com/vdp/app/data/prime/PrimeIndirme.kt:64:37 Unresolved reference 'DefaultCacheFactory'.
+e: file:///home/runner/work/VDP/VDP/app/src/main/java/com/vdp/app/data/prime/PrimeIndirme.kt:82:18 Unresolved reference 'cache'.
+e: file:///home/runner/work/VDP/VDP/app/src/main/java/com/vdp/app/data/prime/PrimeIndirme.kt:102:1 Class 'PrimeIndirmeServisi' is not abstract and does not implement abstract base class member 'getScheduler'.
+e: file:///home/runner/work/VDP/VDP/app/src/main/java/com/vdp/app/data/prime/PrimeIndirme.kt:228:53 Argument type mismatch: actual type is 'kotlin.String', but 'kotlin.ByteArray?' was expected.
 e: file:///home/runner/work/VDP/VDP/app/src/main/java/com/vdp/app/ui/screens/prime/CevrimdisiOynatEkrani.kt:92:14 None of the following candidates is applicable:
 fun setUri(p0: String?): MediaItem.Builder
 fun setUri(p0: Uri?): MediaItem.Builder
 e: file:///home/runner/work/VDP/VDP/app/src/main/java/com/vdp/app/ui/screens/prime/CevrimdisiOynatEkrani.kt:93:14 Unresolved reference 'setMimeType'.
-e: file:///home/runner/work/VDP/VDP/app/src/main/java/com/vdp/app/ui/screens/prime/PrimeOynatici.kt:177:78 No value passed for parameter 'sesDili'.
-e: file:///home/runner/work/VDP/VDP/app/src/main/java/com/vdp/app/ui/screens/prime/PrimeOynatici.kt:177:78 No value passed for parameter 'altyaziAcik'.
-gradle/actions: Writing build results to /home/runner/work/_temp/.gradle-actions/build-results/derle-1798331129437.json
+e: file:///home/runner/work/VDP/VDP/app/src/main/java/com/vdp/app/ui/screens/prime/PrimeIndirmeMenusuEkrani.kt:214:13 No parameter with name 'sesDili' found.
+e: file:///home/runner/work/VDP/VDP/app/src/main/java/com/vdp/app/ui/screens/prime/PrimeIndirmeMenusuEkrani.kt:215:13 No parameter with name 'altyaziAcik' found.
+
+> Task :app:compileReleaseKotlin FAILED
+gradle/actions: Writing build results to /home/runner/work/_temp/.gradle-actions/build-results/derle-1798331212555.json
 
 FAILURE: Build failed with an exception.
 
@@ -338,5 +307,5 @@ You can use '--warning-mode all' to show the individual deprecation warnings and
 
 For more on this, please refer to https://docs.gradle.org/8.9/userguide/command_line_interface.html#sec:command_line_warnings in the Gradle documentation.
 
-BUILD FAILED in 45s
+BUILD FAILED in 38s
 44 actionable tasks: 30 executed, 14 from cache
