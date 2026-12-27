@@ -3,18 +3,14 @@ package com.vdp.app.ui.screens
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -23,125 +19,163 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.platform.LocalContext
+import com.vdp.app.BuildConfig
+import com.vdp.app.data.prefs.AyarlarDeposu
 import com.vdp.app.ui.theme.Aralik
 import com.vdp.app.ui.theme.Vdp
 
-// Ayarlar ekranı
+// Ayarlar: indirme davranışı, altyazı, eşzamanlılık, hata ayıklama
 @Composable
-fun AyarlarEkrani(onHatalar: () -> Unit) {
-    var mobilVeri by remember { mutableStateOf(false) }
-    var hataAyiklama by remember { mutableStateOf(false) }
+fun AyarlarEkrani() {
+    val context = LocalContext.current
 
-    LazyColumn(
+    var kalite by remember { mutableStateOf(AyarlarDeposu.kalite(context)) }
+    var ses by remember { mutableStateOf(AyarlarDeposu.varsayilanSes(context)) }
+    var altyazi by remember { mutableStateOf(AyarlarDeposu.altyazi(context)) }
+    var eszamanli by remember { mutableStateOf(AyarlarDeposu.eszamanli(context)) }
+    var mobil by remember { mutableStateOf(AyarlarDeposu.mobilVeri(context)) }
+    var ayiklama by remember { mutableStateOf(AyarlarDeposu.hataAyiklama(context)) }
+    var sablon by remember { mutableStateOf(AyarlarDeposu.sablon(context)) }
+
+    Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(Vdp.Zemin),
-        contentPadding = PaddingValues(bottom = Aralik.xxl)
+            .background(Vdp.Zemin)
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = Aralik.l)
     ) {
-        item {
-            Text(
-                text = "Ayarlar",
-                style = MaterialTheme.typography.headlineSmall,
-                color = Vdp.Metin,
-                modifier = Modifier.padding(horizontal = Aralik.l, vertical = Aralik.s)
-            )
-        }
+        Text(
+            "Ayarlar",
+            style = MaterialTheme.typography.titleLarge,
+            color = Vdp.Metin,
+            modifier = Modifier.padding(vertical = Aralik.m)
+        )
 
-        item { Baslik("İndirme") }
-        item { DegerSatiri("Varsayılan kalite", "En yüksek") }
-        item { DegerSatiri("Varsayılan ses dili", "Türkçe") }
-        item { DegerSatiri("Altyazı davranışı", "Türkçe açık") }
-        item { DegerSatiri("İndirme klasörü", "Download/VDP") }
-        item { DegerSatiri("Dosya adı şablonu", "%Başlık% - %SxxExx% - %Kalite%") }
-        item { DegerSatiri("Eşzamanlı segment", "6") }
-        item {
-            AnahtarSatiri(
-                baslik = "Mobil veride indir",
-                aciklama = "Kapalıyken mobil veride kuyruk bekler",
-                acik = mobilVeri,
-                onDegis = { mobilVeri = it }
-            )
-        }
+        Baslik("Varsayılan kalite")
+        Secenekler(
+            degerler = listOf(1080, 720, 480, 360),
+            secili = kalite,
+            yazi = { "${it}p" },
+            sec = { kalite = it; AyarlarDeposu.kaliteAyarla(context, it) }
+        )
 
-        item { Baslik("Sistem") }
-        item {
-            TiklanirSatiri(baslik = "CDM değiştir", aciklama = ".wvd dosyası içe aktar", onTikla = { })
-        }
-        item { TiklanirSatiri(baslik = "Oturumları temizle", aciklama = "Tüm platform çerezleri silinir", onTikla = { }) }
-        item { TiklanirSatiri(baslik = "Güncelleme kontrolü", aciklama = "Elle kontrol et", onTikla = { }) }
-        item { TiklanirSatiri(baslik = "Hatalar", aciklama = "Derleme ve çalışma zamanı hataları", onTikla = onHatalar) }
-        item {
-            AnahtarSatiri(
-                baslik = "Hata ayıklama",
-                aciklama = "Ekstra log ve ham bilgi gösterimi",
-                acik = hataAyiklama,
-                onDegis = { hataAyiklama = it }
-            )
-        }
-        item { DegerSatiri("Sürüm", "0.1.0") }
+        Baslik("Varsayılan ses dili")
+        Secenekler(
+            degerler = listOf("tr", "en"),
+            secili = ses,
+            yazi = { if (it == "tr") "Türkçe" else "İngilizce" },
+            sec = { ses = it; AyarlarDeposu.varsayilanSesAyarla(context, it) }
+        )
+
+        Baslik("Altyazı davranışı")
+        Secenekler(
+            degerler = listOf(AyarlarDeposu.ALTYAZI_TURKCE, AyarlarDeposu.ALTYAZI_KAPALI, AyarlarDeposu.ALTYAZI_HIC),
+            secili = altyazi,
+            yazi = {
+                when (it) {
+                    AyarlarDeposu.ALTYAZI_TURKCE -> "Türkçe seçili gelsin"
+                    AyarlarDeposu.ALTYAZI_KAPALI -> "Seçili gelmesin"
+                    else -> "Hiç indirilmesin"
+                }
+            },
+            sec = { altyazi = it; AyarlarDeposu.altyaziAyarla(context, it) }
+        )
+
+        Baslik("Eşzamanlı segment")
+        Secenekler(
+            degerler = listOf(2, 4, 5, 6, 8),
+            secili = eszamanli,
+            yazi = { "$it istek" },
+            sec = { eszamanli = it; AyarlarDeposu.eszamanliAyarla(context, it) }
+        )
+
+        Baslik("Dosya adı şablonu")
+        Secenekler(
+            degerler = listOf(
+                "<Başlık> - S<Sezon>E<Bölüm> - <Kalite>",
+                "<Başlık> - <Kalite>",
+                "S<Sezon>E<Bölüm> - <Başlık>"
+            ),
+            secili = sablon,
+            yazi = { it },
+            sec = { sablon = it; AyarlarDeposu.sablonAyarla(context, it) }
+        )
+
+        Baslik("Bağlantı")
+        Anahtar(
+            "Mobil veride indir",
+            "Kapalıyken kuyruk Wi-Fi bekler",
+            mobil
+        ) { mobil = it; AyarlarDeposu.mobilVeriAyarla(context, it) }
+
+        Baslik("Hata ayıklama")
+        Anahtar(
+            "Hata ayıklama modu",
+            "Ekstra kayıt tutulur, çerezler gizlenir",
+            ayiklama
+        ) { ayiklama = it; AyarlarDeposu.hataAyiklamaAyarla(context, it) }
+
+        Text(
+            "Sürüm ${BuildConfig.VERSION_NAME}",
+            style = MaterialTheme.typography.bodySmall,
+            color = Vdp.Soluk,
+            modifier = Modifier.padding(vertical = Aralik.xl)
+        )
     }
 }
 
+// Seçenek başlığı
 @Composable
 private fun Baslik(metin: String) {
     Text(
-        text = metin,
+        metin,
         style = MaterialTheme.typography.titleSmall,
-        color = MaterialTheme.colorScheme.primary,
-        modifier = Modifier.padding(horizontal = Aralik.l, vertical = Aralik.s)
+        color = Vdp.Metin,
+        modifier = Modifier.padding(top = Aralik.l, bottom = Aralik.xs)
     )
 }
 
+// Tek seçimli satır listesi
 @Composable
-private fun DegerSatiri(baslik: String, deger: String) {
+private fun <T> Secenekler(
+    degerler: List<T>,
+    secili: T,
+    yazi: (T) -> String,
+    sec: (T) -> Unit
+) {
+    degerler.forEach { deger ->
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable { sec(deger) }
+                .padding(vertical = Aralik.s),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                yazi(deger),
+                color = if (deger == secili) Vdp.Vurgu else Vdp.Soluk,
+                style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.weight(1f)
+            )
+            if (deger == secili) Text("seçili", style = MaterialTheme.typography.bodySmall, color = Vdp.Vurgu)
+        }
+    }
+}
+
+// Açma kapama satırı
+@Composable
+private fun Anahtar(baslik: String, aciklama: String, acik: Boolean, degistir: (Boolean) -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = Aralik.l, vertical = Aralik.m),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Text(baslik, style = MaterialTheme.typography.bodyMedium, color = Vdp.Metin, modifier = Modifier.weight(1f))
-        Text(deger, style = MaterialTheme.typography.bodySmall, color = Vdp.Soluk)
-    }
-    HorizontalDivider(color = Vdp.Cizgi)
-}
-
-@Composable
-private fun TiklanirSatiri(baslik: String, aciklama: String, onTikla: () -> Unit) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable { onTikla() }
-            .padding(horizontal = Aralik.l, vertical = Aralik.m)
-    ) {
-        Text(baslik, style = MaterialTheme.typography.bodyMedium, color = Vdp.Metin)
-        Text(aciklama, style = MaterialTheme.typography.bodySmall, color = Vdp.Soluk)
-    }
-    HorizontalDivider(color = Vdp.Cizgi)
-}
-
-@Composable
-private fun AnahtarSatiri(baslik: String, aciklama: String, acik: Boolean, onDegis: (Boolean) -> Unit) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = Aralik.l, vertical = Aralik.m),
+            .padding(vertical = Aralik.s),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Column(modifier = Modifier.weight(1f)) {
-            Text(baslik, style = MaterialTheme.typography.bodyMedium, color = Vdp.Metin)
-            Text(aciklama, style = MaterialTheme.typography.bodySmall, color = Vdp.Soluk)
+            Text(baslik, color = Vdp.Metin, style = MaterialTheme.typography.bodyMedium)
+            Text(aciklama, color = Vdp.Soluk, style = MaterialTheme.typography.bodySmall)
         }
-        Spacer(Modifier.height(Aralik.s))
-        Switch(
-            checked = acik,
-            onCheckedChange = onDegis,
-            colors = SwitchDefaults.colors(
-                checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
-                checkedTrackColor = MaterialTheme.colorScheme.primary
-            )
-        )
+        Switch(checked = acik, onCheckedChange = degistir)
     }
-    HorizontalDivider(color = Vdp.Cizgi)
 }
