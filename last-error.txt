@@ -2,18 +2,16 @@ e: file:///home/runner/work/VDP/VDP/app/src/main/java/com/vdp/app/data/prime/Pri
 e: file:///home/runner/work/VDP/VDP/app/src/main/java/com/vdp/app/data/prime/PrimeIndirme.kt:74:26 Unresolved reference 'DownloaderConstructorHelper'.
 e: file:///home/runner/work/VDP/VDP/app/src/main/java/com/vdp/app/data/prime/PrimeIndirme.kt:227:53 Null cannot be a value of a non-null type 'kotlin.String'.
 e: file:///home/runner/work/VDP/VDP/app/src/main/java/com/vdp/app/data/prime/PrimeIndirme.kt:227:59 Argument type mismatch: actual type is 'kotlin.String', but 'kotlin.ByteArray?' was expected.
+e: file:///home/runner/work/VDP/VDP/app/src/main/java/com/vdp/app/ui/screens/prime/CevrimdisiOynatEkrani.kt:93:14 None of the following candidates is applicable:
+e: file:///home/runner/work/VDP/VDP/app/src/main/java/com/vdp/app/ui/screens/prime/CevrimdisiOynatEkrani.kt:94:14 Unresolved reference 'setMimeType'.
 ---
   Downloading Unidecode-1.4.0-py3-none-any.whl (235 kB)
-Collecting click<9.0.0,>=8.1.7
-  Downloading click-8.5.1-py3-none-any.whl (126 kB)
 Collecting pymp4<2.0.0,>=1.4.0
   Downloading pymp4-1.4.0-py3-none-any.whl (14 kB)
-Collecting protobuf<5.0.0,>=4.24.4
-  Downloading protobuf-4.25.9-py3-none-any.whl (156 kB)
-Collecting typing_extensions>=4.16.0; python_version < "3.15"
-  Downloading typing_extensions-4.16.0-py3-none-any.whl (45 kB)
 Collecting h11>=0.16
   Downloading h11-0.16.0-py3-none-any.whl (37 kB)
+Collecting typing_extensions>=4.16.0; python_version < "3.15"
+  Downloading typing_extensions-4.16.0-py3-none-any.whl (45 kB)
 Collecting chaquopy-libffi>=3.3
   Downloading https://chaquo.com/pypi-13.1/chaquopy-libffi/chaquopy_libffi-3.3-3-py3-none-android_24_arm64_v8a.whl (33 kB)
 Collecting pycparser
@@ -23,10 +21,10 @@ Collecting construct==2.8.8
 Building wheels for collected packages: construct
   Building wheel for construct (setup.py): started
   Building wheel for construct (setup.py): finished with status 'done'
-  Created wheel for construct: filename=construct-2.8.8-py2.py3-none-any.whl size=69820 sha256=dc742266144e8a0bc791702c0f81bed123fc434c4cf7cbdd372019add7dc95dc
+  Created wheel for construct: filename=construct-2.8.8-py2.py3-none-any.whl size=69820 sha256=f3798db9bd30ed72e4e1e66b223bb6b8af3fff63e0f44ff19f04188f54fe06de
   Stored in directory: /home/runner/.cache/chaquopy/pip/wheels/fd/fd/8b/eea42bfaccc9139ac91ac13ed93d741f32c4bb3eb6ed85671e
 Successfully built construct
-Installing collected packages: urllib3, idna, charset-normalizer, certifi, requests, typing-extensions, anyio, h11, httpcore, httpx, chaquopy-libffi, pycparser, cffi, cryptography, pycryptodome, Unidecode, click, construct, pymp4, protobuf, pywidevine, yt-dlp, pycryptodomex
+Installing collected packages: urllib3, certifi, charset-normalizer, idna, requests, h11, httpcore, typing-extensions, anyio, httpx, chaquopy-libffi, pycparser, cffi, cryptography, pycryptodome, click, protobuf, Unidecode, construct, pymp4, pywidevine, yt-dlp, pycryptodomex
 Successfully installed Unidecode-1.4.0 anyio-4.16.0 certifi-2026.11.20 cffi-1.17.1 chaquopy-libffi-3.3 charset-normalizer-3.5.3 click-8.5.1 construct-2.8.8 cryptography-42.0.8 h11-0.16.0 httpcore-1.0.9 httpx-0.29.0 idna-3.22 protobuf-4.25.9 pycparser-3.12 pycryptodome-3.21.0 pycryptodomex-3.21.0 pymp4-1.4.0 pywidevine-1.7.0 requests-2.34.2 typing-extensions-4.16.0 urllib3-2.8.1 yt-dlp-2026.12.12
 Warning: Failed to compile to .pyc format: buildPython version 3.14.4 is incompatible. See https://chaquo.com/chaquopy/doc/current/android.html#android-bytecode.
 
@@ -36,8 +34,8 @@ Warning: Failed to compile to .pyc format: buildPython version 3.14.4 is incompa
 > Task :app:generateReleasePythonProxies
 > Task :app:preBuild UP-TO-DATE
 > Task :app:preReleaseBuild UP-TO-DATE
-> Task :app:generateReleaseResValues FROM-CACHE
 > Task :app:checkReleaseAarMetadata
+> Task :app:generateReleaseResValues FROM-CACHE
 > Task :app:mapReleaseSourceSetPaths
 > Task :app:generateReleaseResources FROM-CACHE
 > Task :app:mergeReleaseResources FROM-CACHE
@@ -56,8 +54,8 @@ Warning: Failed to compile to .pyc format: buildPython version 3.14.4 is incompa
 > Task :app:mergeReleaseNativeLibs
 > Task :app:checkReleaseDuplicateClasses
 > Task :app:mergeReleaseStartupProfile
-> Task :app:mergeReleaseShaders
 > Task :app:mergeReleaseArtProfile
+> Task :app:mergeReleaseShaders
 > Task :app:compileReleaseShaders NO-SOURCE
 > Task :app:generateReleaseAssets UP-TO-DATE
 
@@ -86,7 +84,11 @@ e: file:///home/runner/work/VDP/VDP/app/src/main/java/com/vdp/app/data/prime/Pri
 e: file:///home/runner/work/VDP/VDP/app/src/main/java/com/vdp/app/data/prime/PrimeIndirme.kt:74:26 Unresolved reference 'DownloaderConstructorHelper'.
 e: file:///home/runner/work/VDP/VDP/app/src/main/java/com/vdp/app/data/prime/PrimeIndirme.kt:227:53 Null cannot be a value of a non-null type 'kotlin.String'.
 e: file:///home/runner/work/VDP/VDP/app/src/main/java/com/vdp/app/data/prime/PrimeIndirme.kt:227:59 Argument type mismatch: actual type is 'kotlin.String', but 'kotlin.ByteArray?' was expected.
-gradle/actions: Writing build results to /home/runner/work/_temp/.gradle-actions/build-results/derle-1798331496745.json
+e: file:///home/runner/work/VDP/VDP/app/src/main/java/com/vdp/app/ui/screens/prime/CevrimdisiOynatEkrani.kt:93:14 None of the following candidates is applicable:
+fun setUri(p0: String?): MediaItem.Builder
+fun setUri(p0: Uri?): MediaItem.Builder
+e: file:///home/runner/work/VDP/VDP/app/src/main/java/com/vdp/app/ui/screens/prime/CevrimdisiOynatEkrani.kt:94:14 Unresolved reference 'setMimeType'.
+gradle/actions: Writing build results to /home/runner/work/_temp/.gradle-actions/build-results/derle-1798331496500.json
 
 FAILURE: Build failed with an exception.
 
@@ -301,5 +303,5 @@ You can use '--warning-mode all' to show the individual deprecation warnings and
 
 For more on this, please refer to https://docs.gradle.org/8.9/userguide/command_line_interface.html#sec:command_line_warnings in the Gradle documentation.
 
-BUILD FAILED in 34s
+BUILD FAILED in 37s
 44 actionable tasks: 30 executed, 14 from cache
