@@ -28,13 +28,17 @@ jobs:
 
       - name: ffmpeg indir
         run: |
+          set -e
           mkdir -p app/src/main/assets/bin
-          curl -fL -o /tmp/ffmpeg.zip \
-            https://github.com/ffbinaries/ffbinaries-prebuilt/releases/download/v4.4.1/ffmpeg-4.4.1-android-arm64.zip || echo "ffmpeg indirilemedi"
-          if [ -f /tmp/ffmpeg.zip ]; then
-            unzip -o /tmp/ffmpeg.zip -d app/src/main/assets/bin/
-            chmod +x app/src/main/assets/bin/ffmpeg || true
-          fi
+          curl -fsSL -o /tmp/ff.tar.xz \
+            "https://github.com/CELEFT/FFmpeg/releases/download/weekly-latest/ffmpeg-static-arm64-v8a.tar.xz"
+          mkdir -p /tmp/ff
+          tar -xJf /tmp/ff.tar.xz -C /tmp/ff
+          BIN=$(find /tmp/ff -type f -name ffmpeg | head -n 1)
+          test -n "$BIN"
+          cp "$BIN" app/src/main/assets/bin/ffmpeg
+          chmod +x app/src/main/assets/bin/ffmpeg
+          ls -l app/src/main/assets/bin/
 
       - name: Derle
         id: derle
