@@ -46,7 +46,7 @@ import kotlinx.coroutines.launch
 
 // İndirilenler: platforma göre filtre, oynatma, paylaşma ve silme
 @Composable
-fun IndirilenlerEkrani(onOynat: (Indirme) -> Unit = {}) {
+fun IndirilenlerEkrani(onOynat: (String) -> Unit = {}) {
     val context = LocalContext.current
     val kapsam = rememberCoroutineScope()
 
@@ -122,7 +122,7 @@ fun IndirilenlerEkrani(onOynat: (Indirme) -> Unit = {}) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clickable { onOynat(kayit) }
+                    .clickable { onOynat(kayit.kimlik) }
                     .padding(horizontal = Aralik.l, vertical = Aralik.s),
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -205,7 +205,7 @@ private fun Etiket(metin: String, secili: Boolean, tikla: () -> Unit) {
         style = MaterialTheme.typography.bodySmall,
         modifier = Modifier
             .padding(end = Aralik.s)
-            .background(if (secili) Vdp.Vurgu else Vdp.Soluk.copy(alpha = 0.25f))
+            .background(if (secili) Vdp.Vurgu else Vdp.YuzeyUst)
             .clickable { tikla() }
             .padding(horizontal = Aralik.m, vertical = Aralik.xs)
     )
