@@ -101,6 +101,17 @@ internal fun JSONObject.bolumOku(): PrimeBolum? {
     )
 }
 
+// JSON'dan sezon okur
+internal fun JSONObject.sezonOku(): PrimeSezon? {
+    val numara = optInt("no", 0)
+    if (numara <= 0) return null
+    return PrimeSezon(
+        no = numara,
+        kimlik = optString("kimlik"),
+        ad = optString("ad").ifBlank { "Sezon $numara" }
+    )
+}
+
 // JSON'dan ses okur
 internal fun JSONObject.sesOku(): PrimeSes {
     val dil = optString("dil")
