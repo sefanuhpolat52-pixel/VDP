@@ -1,12 +1,14 @@
-e: The daemon has terminated unexpectedly on startup attempt #1 with error code: 0. The daemon process output:
-e: file:///home/runner/work/VDP/VDP/app/src/main/java/com/vdp/app/ui/screens/prime/PrimeViewModel.kt:230:79 Too many arguments for 'suspend fun detay(context: Context, kimlik: String): PrimeSonuc<PrimeDetay>'.
-e: file:///home/runner/work/VDP/VDP/app/src/main/java/com/vdp/app/ui/screens/prime/PrimeViewModel.kt:230:83 Too many arguments for 'suspend fun detay(context: Context, kimlik: String): PrimeSonuc<PrimeDetay>'.
+e: file:///home/runner/work/VDP/VDP/app/src/main/java/com/vdp/app/data/prime/PrimeRepository.kt:148:62 Cannot infer type for this parameter. Please specify it explicitly.
+e: file:///home/runner/work/VDP/VDP/app/src/main/java/com/vdp/app/data/prime/PrimeRepository.kt:148:66 Cannot infer type for this parameter. Please specify it explicitly.
+e: file:///home/runner/work/VDP/VDP/app/src/main/java/com/vdp/app/data/prime/PrimeRepository.kt:148:71 Unresolved reference 'sezonOku'.
+e: file:///home/runner/work/VDP/VDP/app/src/main/java/com/vdp/app/data/prime/PrimeRepository.kt:149:55 Cannot infer type for this parameter. Please specify it explicitly.
+e: file:///home/runner/work/VDP/VDP/app/src/main/java/com/vdp/app/data/prime/PrimeRepository.kt:149:55 Not enough information to infer type argument for 'T'.
 ---
+Unable to strip the following libraries, packaging them as they are: libandroidx.graphics.path.so, libchaquopy_java.so, libcrypto_chaquopy.so, libcrypto_python.so, libpython3.11.so, libsqlite3_chaquopy.so, libsqlite3_python.so, libssl_chaquopy.so, libssl_python.so.
+
+> Task :app:generateReleasePythonMiscAssets
 > Task :app:extractReleaseNativeSymbolTables FROM-CACHE
 > Task :app:mergeReleaseNativeDebugMetadata NO-SOURCE
-> Task :app:compileReleaseShaders NO-SOURCE
-> Task :app:generateReleaseAssets UP-TO-DATE
-> Task :app:generateReleasePythonMiscAssets
 > Task :app:generateReleasePythonRequirementsAssets
 > Task :app:generateReleasePythonSourceAssets
 > Task :app:generateReleasePythonBuildAssets
@@ -19,15 +21,15 @@ e: file:///home/runner/work/VDP/VDP/app/src/main/java/com/vdp/app/ui/screens/pri
 > Task :app:validateSigningRelease
 > Task :app:writeReleaseAppMetadata
 > Task :app:writeReleaseSigningConfigVersions
-
 > Task :app:kspReleaseKotlin
-e: The daemon has terminated unexpectedly on startup attempt #1 with error code: 0. The daemon process output:
-    1. Kotlin compile daemon is ready
 
 > Task :app:compileReleaseKotlin FAILED
-e: file:///home/runner/work/VDP/VDP/app/src/main/java/com/vdp/app/ui/screens/prime/PrimeViewModel.kt:230:79 Too many arguments for 'suspend fun detay(context: Context, kimlik: String): PrimeSonuc<PrimeDetay>'.
-e: file:///home/runner/work/VDP/VDP/app/src/main/java/com/vdp/app/ui/screens/prime/PrimeViewModel.kt:230:83 Too many arguments for 'suspend fun detay(context: Context, kimlik: String): PrimeSonuc<PrimeDetay>'.
-gradle/actions: Writing build results to /home/runner/work/_temp/.gradle-actions/build-results/derle-1798500598641.json
+e: file:///home/runner/work/VDP/VDP/app/src/main/java/com/vdp/app/data/prime/PrimeRepository.kt:148:62 Cannot infer type for this parameter. Please specify it explicitly.
+e: file:///home/runner/work/VDP/VDP/app/src/main/java/com/vdp/app/data/prime/PrimeRepository.kt:148:66 Cannot infer type for this parameter. Please specify it explicitly.
+e: file:///home/runner/work/VDP/VDP/app/src/main/java/com/vdp/app/data/prime/PrimeRepository.kt:148:71 Unresolved reference 'sezonOku'.
+e: file:///home/runner/work/VDP/VDP/app/src/main/java/com/vdp/app/data/prime/PrimeRepository.kt:149:55 Cannot infer type for this parameter. Please specify it explicitly.
+e: file:///home/runner/work/VDP/VDP/app/src/main/java/com/vdp/app/data/prime/PrimeRepository.kt:149:55 Not enough information to infer type argument for 'T'.
+gradle/actions: Writing build results to /home/runner/work/_temp/.gradle-actions/build-results/derle-1798500678033.json
 
 FAILURE: Build failed with an exception.
 
@@ -300,5 +302,5 @@ You can use '--warning-mode all' to show the individual deprecation warnings and
 
 For more on this, please refer to https://docs.gradle.org/8.9/userguide/command_line_interface.html#sec:command_line_warnings in the Gradle documentation.
 
-BUILD FAILED in 45s
+BUILD FAILED in 34s
 44 actionable tasks: 30 executed, 14 from cache
