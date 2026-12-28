@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -24,11 +25,16 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -39,6 +45,8 @@ import coil.compose.AsyncImage
 import com.vdp.app.data.model.Platform
 import com.vdp.app.data.prime.PrimeBolum
 import com.vdp.app.data.prime.PrimeDetay
+import com.vdp.app.data.prime.PrimeSezon
+import com.vdp.app.ui.components.SezonDugmesi
 import com.vdp.app.ui.theme.Aralik
 import com.vdp.app.ui.theme.Vdp
 
@@ -64,11 +72,7 @@ fun PrimeDetayEkrani(
             IconButton(onClick = onKapat) {
                 Icon(Icons.Filled.ArrowBack, contentDescription = "Geri", tint = Vdp.Metin)
             }
-            Text(
-                "Detay",
-                style = MaterialTheme.typography.titleMedium,
-                color = Vdp.Metin
-            )
+            Text("Detay", style = MaterialTheme.typography.titleMedium, color = Vdp.Metin)
         }
 
         when (durum) {
@@ -81,11 +85,7 @@ fun PrimeDetayEkrani(
             ) {
                 CircularProgressIndicator(color = Platform.PRIME.renk)
                 Spacer(Modifier.height(Aralik.m))
-                Text(
-                    "Başlık yükleniyor",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = Vdp.Soluk
-                )
+                Text("Başlık yükleniyor", style = MaterialTheme.typography.bodySmall, color = Vdp.Soluk)
             }
 
             is PrimeDetayDurum.Hata -> Column(
@@ -95,11 +95,7 @@ fun PrimeDetayEkrani(
                 verticalArrangement = Arrangement.Center,
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                Text(
-                    durum.mesaj,
-                    style = MaterialTheme.typography.titleSmall,
-                    color = Vdp.Metin
-                )
+                Text(durum.mesaj, style = MaterialTheme.typography.titleSmall, color = Vdp.Metin)
             }
 
             is PrimeDetayDurum.Hazir -> Icerik(durum.detay, onOynat, onIndir)
@@ -114,15 +110,19 @@ private fun Icerik(
     onOynat: (String, String) -> Unit,
     onIndir: (String, String) -> Unit
 ) {
-    val sezonlar = detay.bolumler.groupBy { it.sezon }.toSortedMap()
+    // Sezonlar bölümlerden türetilir; sunucudan gelen liste de eklenir
+    val sezonlar: List<PrimeSezon> = remember(detay) {
+        val turet = detay.bolumler.map { it.sezon }.distinct().sorted()
+            .map { PrimeSezon(it, "", "Sezon $it") }
+        (detay.sezonlar + turet).distinctBy { it.no }.sortedBy { it.no }
+    }
+
+    var secili by remember(detay) { mutableStateOf(sezonlar.firstOrNull()?.no ?: 1) }
+    val bolumler = detay.bolumler.filter { it.sezon == secili }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(
-            start = Aralik.l,
-            end = Aralik.l,
-            bottom = Aralik.xl
-        )
+        contentPadding = PaddingValues(start = Aralik.l, end = Aralik.l, bottom = Aralik.xl)
     ) {
         item {
             Row(modifier = Modifier.fillMaxWidth()) {
@@ -145,34 +145,20 @@ private fun Icerik(
                     )
                     if (detay.baslik.yil.isNotBlank()) {
                         Spacer(Modifier.height(Aralik.s))
-                        Text(
-                            detay.baslik.yil,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = Vdp.Soluk
-                        )
+                        Text(detay.baslik.yil, style = MaterialTheme.typography.bodySmall, color = Vdp.Soluk)
                     }
                     Spacer(Modifier.height(Aralik.m))
                     Row(horizontalArrangement = Arrangement.spacedBy(Aralik.s)) {
                         Button(
                             onClick = { onOynat(detay.baslik.kimlik, detay.baslik.ad) },
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = Platform.PRIME.renk
-                            )
+                            colors = ButtonDefaults.buttonColors(containerColor = Platform.PRIME.renk)
                         ) {
-                            Icon(
-                                Icons.Filled.PlayArrow,
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp)
-                            )
+                            Icon(Icons.Filled.PlayArrow, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(Aralik.s))
                             Text("Oynat")
                         }
                         IconButton(onClick = { onIndir(detay.baslik.kimlik, detay.baslik.ad) }) {
-                            Icon(
-                                Icons.Filled.Download,
-                                contentDescription = "İndir",
-                                tint = Vdp.Metin
-                            )
+                            Icon(Icons.Filled.Download, contentDescription = "İndir", tint = Vdp.Metin)
                         }
                     }
                 }
@@ -182,36 +168,46 @@ private fun Icerik(
         if (detay.ozet.isNotBlank()) {
             item {
                 Spacer(Modifier.height(Aralik.l))
-                Text(
-                    detay.ozet,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = Vdp.Soluk
-                )
+                Text(detay.ozet, style = MaterialTheme.typography.bodySmall, color = Vdp.Soluk)
             }
         }
 
-        if (sezonlar.isEmpty()) {
+        if (sezonlar.size > 1) {
             item {
-                Spacer(Modifier.height(Aralik.l))
-                Text(
-                    "Bölüm bilgisi yok",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = Vdp.Soluk
-                )
+                Spacer(Modifier.height(Aralik.m))
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(Aralik.s)) {
+                    items(sezonlar) { sezon ->
+                        FilterChip(
+                            selected = secili == sezon.no,
+                            onClick = { secili = sezon.no },
+                            label = { Text(sezon.ad) }
+                        )
+                    }
+                }
             }
         }
 
-        for ((sezon, bolumler) in sezonlar) {
+        if (bolumler.isNotEmpty()) {
             item {
-                Spacer(Modifier.height(Aralik.l))
-                Text(
-                    "Sezon $sezon",
-                    style = MaterialTheme.typography.titleSmall,
-                    color = Vdp.Metin
+                Spacer(Modifier.height(Aralik.m))
+                SezonDugmesi(
+                    diziAdi = detay.baslik.ad,
+                    sezon = sezonlar.firstOrNull { it.no == secili },
+                    bolumler = bolumler
                 )
             }
+
             items(bolumler) { bolum ->
                 Satir(bolum, onOynat, onIndir)
+            }
+        } else {
+            item {
+                Spacer(Modifier.height(Aralik.l))
+                Text(
+                    "Bölüm listesi yok. Yukarıdaki Oynat ile açabilirsin.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Vdp.Soluk
+                )
             }
         }
     }
@@ -238,11 +234,7 @@ private fun Satir(
                 .background(MaterialTheme.colorScheme.surfaceVariant),
             contentAlignment = Alignment.Center
         ) {
-            Text(
-                bolum.no.toString(),
-                style = MaterialTheme.typography.bodySmall,
-                color = Vdp.Metin
-            )
+            Text(bolum.no.toString(), style = MaterialTheme.typography.bodySmall, color = Vdp.Metin)
         }
         Spacer(Modifier.width(Aralik.m))
         Column(modifier = Modifier.weight(1f)) {
@@ -254,20 +246,11 @@ private fun Satir(
                 overflow = TextOverflow.Ellipsis
             )
             if (bolum.sure.isNotBlank()) {
-                Text(
-                    bolum.sure,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = Vdp.Soluk
-                )
+                Text(bolum.sure, style = MaterialTheme.typography.bodySmall, color = Vdp.Soluk)
             }
         }
         IconButton(onClick = { onIndir(bolum.kimlik, bolum.ad) }) {
-            Icon(
-                Icons.Filled.Download,
-                contentDescription = "İndir",
-                tint = Vdp.Soluk,
-                modifier = Modifier.size(18.dp)
-            )
+            Icon(Icons.Filled.Download, contentDescription = "İndir", tint = Vdp.Soluk, modifier = Modifier.size(18.dp))
         }
     }
 }
