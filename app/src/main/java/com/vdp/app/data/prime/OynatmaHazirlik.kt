@@ -12,15 +12,8 @@ object OynatmaHazirlik {
     suspend fun oge(context: Context, kaynak: PrimeKaynak, kimlik: String): MediaItem? {
         if (kaynak.mpd.isBlank() || kaynak.lisans.isBlank()) return null
 
-        val vekil = VekilSunucu.basla(context) ?: return null
+        VekilSunucu.basla(context) ?: return null
         val lisans = VekilSunucu.lisansAdresi(kaynak.lisans)
-
-        val basliklar = mapOf(
-            "Cookie" to (PrimeSession.cerez(context) ?: ""),
-            "User-Agent" to PrimeSession.MASAUSTU_UA,
-            "Origin" to "https://www.primevideo.com",
-            "Referer" to "https://www.primevideo.com/"
-        )
 
         return MediaItem.Builder()
             .setUri(kaynak.mpd)
@@ -35,7 +28,6 @@ object OynatmaHazirlik {
             )
             .setCustomCacheKey(kimlik)
             .build()
-            .also { vekil.length }
     }
 
     // Altyazıları yan yükleme olarak verir
@@ -43,13 +35,15 @@ object OynatmaHazirlik {
         kaynak.altyazilar
             .filter { secili.isEmpty() || secili.any { dil -> it.dil.startsWith(dil) } }
             .mapNotNull { alt ->
-                if (alt.url.isBlank()) null else
+                if (alt.url.isBlank()) {
+                    null
+                } else {
                     MediaItem.SubtitleConfiguration.Builder(android.net.Uri.parse(alt.url))
-                        .setMimeType(MimeTypes.TEXT_TTML)
-                        .setLanguage(alt.dil)
+                        .setMimeType(MimeTypes.APPLICATION_TTML)
+                        .setLanguage(alt.dil.ifBlank { null })
                         .setLabel(alt.ad)
-                        .setSelectionFlags(0)
                         .build()
+                }
             }
 
     fun durdur() = VekilSunucu.durdur()
