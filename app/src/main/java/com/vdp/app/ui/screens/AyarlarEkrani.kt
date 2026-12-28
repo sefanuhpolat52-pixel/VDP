@@ -26,13 +26,16 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import com.vdp.app.data.indirme.OnbellekTemizligi
 import com.vdp.app.data.prefs.AyarlarDeposu
+import com.vdp.app.ui.components.GuncellemeUyarisi
 import com.vdp.app.ui.theme.Aralik
 import com.vdp.app.ui.theme.Vdp
+import com.vdp.app.update.Guncelleme
+import com.vdp.app.update.GuncellemeKontrolu
 import com.vdp.app.util.CdmIceAktarma
 import com.vdp.app.util.YerBilgisi
 import kotlinx.coroutines.launch
 
-// Ayarlar: indirme davranışı, altyazı, depolama, CDM, hata ayıklama
+// Ayarlar: indirme davranışı, altyazı, depolama, CDM, güncelleme, hata ayıklama
 @Composable
 fun AyarlarEkrani(onHatalar: () -> Unit = {}) {
     val context = LocalContext.current
@@ -48,6 +51,9 @@ fun AyarlarEkrani(onHatalar: () -> Unit = {}) {
     var cdmMesaj by remember { mutableStateOf<String?>(null) }
     var bosAlan by remember { mutableStateOf(0L) }
     var onbellekMesaj by remember { mutableStateOf<String?>(null) }
+    var guncellemeMesaj by remember { mutableStateOf<String?>(null) }
+    var guncelleme by remember { mutableStateOf<Guncelleme?>(null) }
+    var bakiliyor by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
         bosAlan = YerBilgisi.bos(context)
@@ -170,6 +176,28 @@ fun AyarlarEkrani(onHatalar: () -> Unit = {}) {
             Text(metin, style = MaterialTheme.typography.bodySmall, color = Vdp.Soluk)
         }
 
+        Baslik("Güncelleme")
+        if (bakiliyor) {
+            Text("Kontrol ediliyor", style = MaterialTheme.typography.bodySmall, color = Vdp.Soluk)
+        } else {
+            Satir("Güncelleme kontrol et") {
+                bakiliyor = true
+                guncellemeMesaj = null
+                kapsam.launch {
+                    val bulunan = GuncellemeKontrolu.kontrol(context)
+                    bakiliyor = false
+                    if (bulunan == null) {
+                        guncellemeMesaj = "Yeni sürüm yok, sürüm $surum güncel"
+                    } else {
+                        guncelleme = bulunan
+                    }
+                }
+            }
+        }
+        guncellemeMesaj?.let { metin ->
+            Text(metin, style = MaterialTheme.typography.bodySmall, color = Vdp.Soluk)
+        }
+
         Baslik("Hata ayıklama")
         Anahtar(
             "Hata ayıklama modu",
@@ -183,6 +211,17 @@ fun AyarlarEkrani(onHatalar: () -> Unit = {}) {
             style = MaterialTheme.typography.bodySmall,
             color = Vdp.Soluk,
             modifier = Modifier.padding(vertical = Aralik.xl)
+        )
+    }
+
+    guncelleme?.let { veri ->
+        GuncellemeUyarisi(
+            surum = veri.surum,
+            adres = veri.adres,
+            onKapat = {
+                guncelleme = null
+                guncellemeMesaj = "Güncelleme atlandı"
+            }
         )
     }
 }
