@@ -60,16 +60,19 @@ import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.Tracks
-import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.PlayerView
+import com.vdp.app.data.db.Indirme
+import com.vdp.app.data.indirme.OynatmaGecmisi
+import com.vdp.app.data.indirme.OynatmaKayitTutucu
 import com.vdp.app.data.model.Platform
-import com.vdp.app.data.prime.PrimeIndirmeYoneticisi
+import com.vdp.app.data.prime.OynatmaHazirlik
 import com.vdp.app.data.prime.PrimeKaynak
 import com.vdp.app.data.prime.PrimeRepository
 import com.vdp.app.data.prime.PrimeSession
 import com.vdp.app.data.prime.PrimeSonuc
+import com.vdp.app.data.prime.VekilSunucu
 import com.vdp.app.ui.theme.Aralik
 import kotlinx.coroutines.launch
 
@@ -127,6 +130,10 @@ fun PrimeOynaticiEkrani(kimlik: String, baslik: String, onKapat: () -> Unit) {
     var deneme by remember { mutableStateOf(0) }
     var indirmeMesaji by remember { mutableStateOf<String?>(null) }
 
+    DisposableEffect(Unit) {
+        onDispose { VekilSunucu.durdur() }
+    }
+
     LaunchedEffect(kimlik, deneme) {
         mod = Mod.Hazirlaniyor
         mesaj = ""
@@ -172,14 +179,10 @@ fun PrimeOynaticiEkrani(kimlik: String, baslik: String, onKapat: () -> Unit) {
                 modifier = Modifier.weight(1f)
             )
             IconButton(onClick = {
-                indirmeMesaji = "Kuyruğa ekleniyor"
+                indirmeMesaji = "İndirme menüsüne git"
                 kapsam.launch {
-                    val sonuc = PrimeIndirmeYoneticisi.ekle(context, kimlik, baslik)
-                    indirmeMesaji = when (sonuc) {
-                        is PrimeSonuc.Basarili -> "Kuyruğa eklendi"
-                        is PrimeSonuc.Hata -> sonuc.mesaj
-                        PrimeSonuc.OturumBitti -> "Oturum doğrulanamadı"
-                    }
+                    val veri = kaynak ?: return@launch
+                    indirmeMesaji = if (veri.mpd.isBlank()) "Kaynak yok" else "Hazır"
                 }
             }) {
                 Icon(Icons.Filled.Download, contentDescription = "İndir", tint = Color.White)
@@ -220,6 +223,8 @@ fun PrimeOynaticiEkrani(kimlik: String, baslik: String, onKapat: () -> Unit) {
                         mod = Mod.Hata
                     } else {
                         Oynat(
+                            kimlik = kimlik,
+                            baslik = baslik,
                             kaynak = veri,
                             onHata = { metin ->
                                 mesaj = metin
@@ -264,66 +269,71 @@ fun PrimeOynaticiEkrani(kimlik: String, baslik: String, onKapat: () -> Unit) {
     }
 }
 
-// Yerel oynatıcı; DASH + Widevine
+// Yerel oynatıcı; lisans yerel vekilden geçer
 @Composable
-private fun Oynat(kaynak: PrimeKaynak, onHata: (String) -> Unit) {
+private fun Oynat(kimlik: String, baslik: String, kaynak: PrimeKaynak, onHata: (String) -> Unit) {
     val context = LocalContext.current
+    val kapsam = rememberCoroutineScope()
+
     var oynatici by remember { mutableStateOf<ExoPlayer?>(null) }
     var secenek by remember { mutableStateOf<SecenekTuru?>(null) }
 
-    DisposableEffect(kaynak) {
-        val basliklar = mapOf(
-            "Cookie" to (PrimeSession.cerez(context) ?: ""),
-            "User-Agent" to PrimeSession.MASAUSTU_UA,
-            "Origin" to "https://www.primevideo.com",
-            "Referer" to "https://www.primevideo.com/"
+    val kayit = remember(kimlik) {
+        Indirme(
+            kimlik = kimlik,
+            platform = "PRIME",
+            baslik = baslik,
+            bolum = kimlik,
+            kalite = "otomatik"
         )
+    }
+    val tutucu = remember(kimlik) { OynatmaKayitTutucu(context, kayit) }
 
-        val veri = DefaultHttpDataSource.Factory()
-            .setUserAgent(PrimeSession.MASAUSTU_UA)
-            .setDefaultRequestProperties(basliklar)
-
-        val drm = MediaItem.DrmConfiguration.Builder(C.WIDEVINE_UUID)
-            .setLicenseUri(kaynak.lisans)
-            .setLicenseRequestHeaders(basliklar)
-            .setMultiSession(false)
-            .build()
-
-        val altyazilar = kaynak.altyazilar.mapNotNull { alt ->
-            if (alt.url.isBlank()) return@mapNotNull null
-            MediaItem.SubtitleConfiguration.Builder(Uri.parse(alt.url))
-                .setMimeType(MimeTypes.APPLICATION_TTML)
-                .setLanguage(alt.dil.ifBlank { null })
-                .setLabel(alt.ad)
-                .build()
-        }
-
-        val oge = MediaItem.Builder()
-            .setUri(kaynak.mpd)
-            .setMimeType(MimeTypes.APPLICATION_MPD)
-            .setDrmConfiguration(drm)
-            .setSubtitleConfigurations(altyazilar)
-            .build()
-
+    DisposableEffect(kimlik) {
         val p = ExoPlayer.Builder(context)
-            .setMediaSourceFactory(DefaultMediaSourceFactory(veri))
+            .setMediaSourceFactory(DefaultMediaSourceFactory(context))
             .build()
 
         p.addListener(object : Player.Listener {
             override fun onPlayerError(hata: PlaybackException) {
                 onHata(hata.errorCodeName + ": " + (hata.message ?: "bilinmeyen"))
             }
+
+            override fun onPlaybackStateChanged(durum: Int) {
+                if (durum == Player.STATE_ENDED) {
+                    kapsam.launch { tutucu.gecmise() }
+                }
+            }
         })
+
+        tutucu.baglan(p)
+        oynatici = p
+
+        onDispose {
+            tutucu.birak(p)
+            p.release()
+            oynatici = null
+        }
+    }
+
+    LaunchedEffect(kimlik, kaynak) {
+        val p = oynatici ?: return@LaunchedEffect
+
+        val temel = OynatmaHazirlik.oge(context, kaynak, kimlik)
+        if (temel == null) {
+            onHata("Lisans vekili açılamadı")
+            return@LaunchedEffect
+        }
+
+        val altyazilar = OynatmaHazirlik.altyazilar(kaynak, emptyList())
+        val oge = temel.buildUpon()
+            .setSubtitleConfigurations(altyazilar)
+            .build()
 
         p.setMediaItem(oge)
         p.prepare()
         p.playWhenReady = true
-        oynatici = p
-
-        onDispose {
-            p.release()
-            oynatici = null
-        }
+        tutucu.basla(p)
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
@@ -331,19 +341,19 @@ private fun Oynat(kaynak: PrimeKaynak, onHata: (String) -> Unit) {
             modifier = Modifier.fillMaxSize(),
             factory = { baglam ->
                 PlayerView(baglam).apply {
-                    player = oynatici
                     useController = true
                     setShowBuffering(PlayerView.SHOW_BUFFERING_ALWAYS)
                     setKeepContentOnPlayerReset(true)
                 }
-            }
+            },
+            update = { gorunum -> gorunum.player = oynatici }
         )
 
         Row(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
-                .padding(horizontal = Aralik.l, vertical = Aralik.xl),
+                .padding(horizontal = Aralik.l, vertical = Aralik.xxl),
             horizontalArrangement = Arrangement.spacedBy(Aralik.s)
         ) {
             TextButton(onClick = { secenek = SecenekTuru.Ses }) {
