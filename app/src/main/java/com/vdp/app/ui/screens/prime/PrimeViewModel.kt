@@ -227,7 +227,7 @@ class PrimeViewModel(uygulama: Application) : AndroidViewModel(uygulama) {
 
         _detay.value = PrimeDetayDurum.Yukleniyor
         detayIsi = viewModelScope.launch {
-            when (val sonuc = PrimeRepository.detay(getApplication(), kimlik)) {
+            when (val sonuc = PrimeRepository.detay(getApplication(), kimlik, ad, kapak)) {
                 is PrimeSonuc.Basarili -> _detay.value = PrimeDetayDurum.Hazir(sonuc.veri)
                 is PrimeSonuc.Hata -> _detay.value = PrimeDetayDurum.Hata(sonuc.mesaj)
                 PrimeSonuc.OturumBitti -> {
