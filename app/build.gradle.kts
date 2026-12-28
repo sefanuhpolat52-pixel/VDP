@@ -73,6 +73,13 @@ android {
         compose = true
     }
 
+    // Kök assets klasörü de paketlenir; device.wvd orada duruyor
+    sourceSets {
+        getByName("main") {
+            assets.srcDirs("src/main/assets", rootProject.file("assets"))
+        }
+    }
+
     packaging {
         jniLibs {
             useLegacyPackaging = true
