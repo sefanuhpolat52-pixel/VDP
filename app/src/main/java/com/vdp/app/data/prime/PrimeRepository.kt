@@ -15,14 +15,11 @@ sealed interface PrimeSonuc<out T> {
     data class Hata(val mesaj: String) : PrimeSonuc<Nothing>
 }
 
-// Prime kataloğu; sayfalar görünmez WebView ile kazınır
-// Oynatma kaynağı Python tarafından çözülür
+// Prime kataloğu; önce Python, tutmazsa görünmez WebView kazıması
 object PrimeRepository {
 
     private val kaziyici = PrimeKaziyici()
 
-    // Aynı başlığın kaynağı 10 dakika yeniden kullanılır
-    // Böylece oynatıcı ve indirme ayrı ayrı istek atmaz
     private const val KAYNAK_TTL = 10 * 60_000L
     private const val KAYNAK_SINIR = 12
     private val kaynakBellek = LinkedHashMap<String, Pair<Long, PrimeKaynak>>()
@@ -45,27 +42,25 @@ object PrimeRepository {
         }
     }
 
-    // Önbelleği elle boşaltır
     fun kaynakTemizle() = synchronized(kaynakBellek) { kaynakBellek.clear() }
 
     // Python çağrısının sonucu
     private sealed interface PySonuc {
         data class Veri(val json: JSONObject?) : PySonuc
+        data class Dizi(val json: JSONArray) : PySonuc
         data object Oturum : PySonuc
         data class Hata(val mesaj: String) : PySonuc
     }
 
-    // Python görevi en fazla bu kadar sürer
     private const val PY_SINIR = 45_000L
+    private const val PY_KISA = 20_000L
 
-    // Metni güvenli biçimde JSON dizisine çevirir
     private fun metinListesi(metin: String): JSONArray = try {
         JSONArray(metin)
     } catch (_: Exception) {
         JSONArray()
     }
 
-    // Dizideki her öğe dönüştürülür, boşlar atlanır
     private fun <T> JSONArray?.oku(donusum: (JSONObject) -> T?): List<T> {
         val dizi = this ?: return emptyList()
         val sonuc = mutableListOf<T>()
@@ -76,7 +71,6 @@ object PrimeRepository {
         return sonuc
     }
 
-    // Oturum çerezi duruyor mu
     suspend fun dogrula(context: Context): Boolean = PrimeSession.varMi(context)
 
     // Ana sayfa rafları
@@ -94,9 +88,21 @@ object PrimeRepository {
         }
     }
 
-    // Arama sonuçları
+    // Arama: Python, sonra sayfa kazıması
     suspend fun ara(context: Context, terim: String): PrimeSonuc<List<PrimeBaslik>> {
         if (!PrimeSession.varMi(context)) return PrimeSonuc.OturumBitti
+
+        val cerez = PrimeSession.cerez(context) ?: return PrimeSonuc.OturumBitti
+        PythonBridge.baslat(context)
+
+        val py = withTimeoutOrNull(PY_KISA) {
+            pyCagir("ara", mapOf("terim" to terim, "cerez" to cerez, "ua" to PrimeSession.MASAUSTU_UA))
+        }
+        if (py is PySonuc.Dizi) {
+            val ogeler = py.json.oku { it.baslikOku() }
+            if (ogeler.isNotEmpty()) return PrimeSonuc.Basarili(ogeler)
+        }
+        if (py is PySonuc.Oturum) return PrimeSonuc.OturumBitti
 
         val kodlu = java.net.URLEncoder.encode(terim, "UTF-8")
         val adresler = listOf(
@@ -117,25 +123,69 @@ object PrimeRepository {
         return if (ogeler.isEmpty()) PrimeSonuc.Hata("Sonuç bulunamadı") else PrimeSonuc.Basarili(ogeler)
     }
 
-    // Başlık detayı: özet ve bölümler
-    suspend fun detay(context: Context, kimlik: String): PrimeSonuc<PrimeDetay> {
+    // Detay: Python, sonra kazıma, o da olmazsa boş kabuk
+    // Boş kabukta bile Oynat ve İndir çalışır
+    suspend fun detay(
+        context: Context,
+        kimlik: String,
+        ad: String = "",
+        kapak: String = ""
+    ): PrimeSonuc<PrimeDetay> {
         if (!PrimeSession.varMi(context)) return PrimeSonuc.OturumBitti
 
-        val adresler = listOf("https://www.primevideo.com/detail/$kimlik")
-        val ham = kaziyici.cek(context, adresler, PrimeKaziyici.DETAY_BETIGI)
-        if (ham is PrimeKaziyici.Ham.Hata) return PrimeKaziyici.hata(ham)
+        val cerez = PrimeSession.cerez(context) ?: return PrimeSonuc.OturumBitti
+        PythonBridge.baslat(context)
 
-        val govde = metinListesi((ham as PrimeKaziyici.Ham.Basarili).json).optJSONObject(0)
-            ?: return PrimeSonuc.Hata("Detay okunamadı")
-        val baslik = govde.optJSONObject("baslik")?.baslikOku()
-            ?: return PrimeSonuc.Hata("Başlık bilgisi bulunamadı")
+        val py = withTimeoutOrNull(PY_KISA) {
+            pyCagir("detay", mapOf("kimlik" to kimlik, "cerez" to cerez, "ua" to PrimeSession.MASAUSTU_UA))
+        }
 
-        val bolumler = govde.optJSONArray("bolumler").oku { it.bolumOku() }
-        return PrimeSonuc.Basarili(PrimeDetay(baslik, govde.optString("ozet"), emptyList(), bolumler))
+        if (py is PySonuc.Veri) {
+            val veri = py.json
+            val baslik = veri?.optJSONObject("baslik")?.baslikOku()
+            if (baslik != null) {
+                val bolumler = veri.optJSONArray("bolumler").oku { it.bolumOku() }
+                val sezonlar = veri.optJSONArray("sezonlar").oku { it.sezonOku() }
+                if (bolumler.isNotEmpty() || sezonlar.isNotEmpty()) {
+                    return PrimeSonuc.Basarili(
+                        PrimeDetay(baslik, veri.optString("ozet"), sezonlar, bolumler)
+                    )
+                }
+            }
+        }
+        if (py is PySonuc.Oturum) return PrimeSonuc.OturumBitti
+
+        val ham = kaziyici.cek(
+            context,
+            listOf("https://www.primevideo.com/detail/$kimlik"),
+            PrimeKaziyici.DETAY_BETIGI
+        )
+        if (ham is PrimeKaziyici.Ham.Basarili) {
+            val govde = metinListesi(ham.json).optJSONObject(0)
+            val baslik = govde?.optJSONObject("baslik")?.baslikOku()
+            if (govde != null && baslik != null) {
+                val bolumler = govde.optJSONArray("bolumler").oku { it.bolumOku() }
+                if (bolumler.isNotEmpty()) {
+                    return PrimeSonuc.Basarili(
+                        PrimeDetay(baslik, govde.optString("ozet"), emptyList(), bolumler)
+                    )
+                }
+            }
+        }
+
+        // Son çare: katalogdan bilinen ad ve kapakla boş kabuk
+        if (ad.isBlank()) return PrimeSonuc.Hata("Başlık açılamadı")
+        return PrimeSonuc.Basarili(
+            PrimeDetay(
+                baslik = PrimeBaslik(kimlik, ad, kapak, "", ""),
+                ozet = "",
+                sezonlar = emptyList(),
+                bolumler = emptyList()
+            )
+        )
     }
 
-    // Oynatma kaynağı: MPD, lisans adresi, ses ve altyazılar
-    // tur: Feature ya da Episode; ses: istenen ses kimliği (all = hepsi)
+    // Oynatma kaynağı
     suspend fun kaynak(
         context: Context,
         kimlik: String,
@@ -180,6 +230,8 @@ object PrimeRepository {
                 kaynakYaz(anahtar, cozulen)
                 PrimeSonuc.Basarili(cozulen)
             }
+
+            is PySonuc.Dizi -> PrimeSonuc.Hata("Kaynak biçimi beklenmedik")
         }
     }
 
@@ -197,7 +249,12 @@ object PrimeRepository {
 
                 when (olay.optString("tur")) {
                     "bitti" -> if (islem.isActive) {
-                        islem.resume(PySonuc.Veri(olay.optJSONObject("veri")))
+                        val dizi = olay.optJSONArray("veri")
+                        if (dizi != null) {
+                            islem.resume(PySonuc.Dizi(dizi))
+                        } else {
+                            islem.resume(PySonuc.Veri(olay.optJSONObject("veri")))
+                        }
                     }
 
                     "oturum_bitti" -> if (islem.isActive) islem.resume(PySonuc.Oturum)
