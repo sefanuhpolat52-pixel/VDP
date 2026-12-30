@@ -3,25 +3,22 @@ package com.vdp.app.ui.screens.prime
 import android.annotation.SuppressLint
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AccountCircle
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.OpenInBrowser
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -41,7 +38,7 @@ import com.vdp.app.ui.theme.Aralik
 import com.vdp.app.ui.theme.Vdp
 
 // Prime'ın kendi sitesi, tam ekran
-// Giriş de gezinme de burada yapılır; uygulama araya girmez
+// Üstte tek satır araç çubuğu; altta çubuk yok
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
 fun PrimeSiteEkrani(
@@ -55,7 +52,6 @@ fun PrimeSiteEkrani(
     var sayfaHatasi by remember { mutableStateOf(false) }
     var geriVar by remember { mutableStateOf(false) }
 
-    // Site içinde geri gezinme; geçmiş yoksa sistem geri tuşu serbest kalır
     BackHandler(enabled = geriVar) { PrimeGirisWeb.geri() }
 
     DisposableEffect(Unit) {
@@ -97,27 +93,29 @@ fun PrimeSiteEkrani(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = Aralik.l, end = Aralik.s, top = Aralik.s),
+                .padding(start = Aralik.l, end = Aralik.xs),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    "Prime Video",
-                    style = MaterialTheme.typography.titleSmall,
-                    color = Vdp.Metin
-                )
-                Text(
-                    if (sayfaHatasi) {
-                        "Sayfa açılamadı. Yenile, tarayıcıda aç veya uygulama görünümünü dene."
-                    } else {
-                        "Prime'da gez, giriş yap. Hazır olunca uygulama görünümüne geç."
-                    },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = if (sayfaHatasi) Vdp.Hata else Vdp.Soluk
-                )
-            }
+            Text(
+                "Prime Video",
+                style = MaterialTheme.typography.titleSmall,
+                color = Vdp.Metin,
+                modifier = Modifier.weight(1f)
+            )
             IconButton(onClick = { PrimeGirisWeb.yenidenYukle() }) {
                 Icon(Icons.Filled.Refresh, contentDescription = "Yenile", tint = Vdp.Soluk)
+            }
+            IconButton(onClick = { PrimeGirisWeb.hariciAc(context) }) {
+                Icon(Icons.Filled.OpenInBrowser, contentDescription = "Tarayıcıda aç", tint = Vdp.Soluk)
+            }
+            IconButton(onClick = {
+                onSifirla()
+                PrimeGirisWeb.yenidenYukle()
+            }) {
+                Icon(Icons.Filled.AccountCircle, contentDescription = "Başka hesap", tint = Vdp.Soluk)
+            }
+            IconButton(onClick = onUygulama) {
+                Icon(Icons.Filled.Check, contentDescription = "Uygulama görünümü", tint = Platform.PRIME.renk)
             }
         }
 
@@ -130,65 +128,23 @@ fun PrimeSiteEkrani(
                 color = Platform.PRIME.renk
             )
         } else {
-            Spacer(Modifier.height(2.dp))
+            Box(Modifier.height(2.dp))
         }
 
-        mesaj?.let { metin ->
+        if (mesaj != null || sayfaHatasi) {
             Text(
-                metin,
+                mesaj ?: "Sayfa açılamadı. Yenile ya da tarayıcıda aç.",
                 style = MaterialTheme.typography.bodySmall,
                 color = Vdp.Hata,
-                modifier = Modifier.padding(horizontal = Aralik.l, vertical = Aralik.s)
+                modifier = Modifier.padding(horizontal = Aralik.l, vertical = Aralik.xs)
             )
         }
 
-        Box(modifier = Modifier.weight(1f)) {
-            AndroidView(
-                modifier = Modifier.fillMaxSize(),
-                factory = { baglam -> PrimeGirisWeb.konteyner(baglam) }
-            )
-        }
-
-        Row(
+        AndroidView(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = Aralik.l, vertical = Aralik.s),
-            horizontalArrangement = Arrangement.spacedBy(Aralik.s)
-        ) {
-            OutlinedButton(
-                onClick = {
-                    onSifirla()
-                    PrimeGirisWeb.yenidenYukle()
-                },
-                modifier = Modifier.weight(1f)
-            ) {
-                Text("Başka hesap", maxLines = 1)
-            }
-            OutlinedButton(
-                onClick = { PrimeGirisWeb.yenidenYukle() },
-                modifier = Modifier.weight(1f)
-            ) {
-                Text("Yenile", maxLines = 1)
-            }
-            OutlinedButton(
-                onClick = { PrimeGirisWeb.hariciAc(context) },
-                modifier = Modifier.weight(1f)
-            ) {
-                Text("Tarayıcı", maxLines = 1)
-            }
-        }
-
-        Button(
-            onClick = onUygulama,
-            colors = ButtonDefaults.buttonColors(containerColor = Platform.PRIME.renk),
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = Aralik.l)
-                .height(52.dp)
-        ) {
-            Text("Uygulama görünümü")
-        }
-
-        Spacer(Modifier.size(Aralik.m))
+                .weight(1f),
+            factory = { baglam -> PrimeGirisWeb.konteyner(baglam) }
+        )
     }
 }
