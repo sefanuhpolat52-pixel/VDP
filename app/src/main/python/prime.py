@@ -22,11 +22,10 @@ KONAKLAR = [
     "https://atv-ps-eu.primevideo.com",
 ]
 
-# Web cerezi "gti-web" ile calisir; tutmazsa uygulama cihaz kimligi denenir
 CIHAZLAR = ["gti-web", "AOAGZA014O5RE"]
 
 PAZAR = "A3K6Y4MI8GDYMT"
-ZAMAN_ASIMI = 8
+ZAMAN_ASIMI = 10
 DENEME_SINIRI = 7
 
 HOME_YOLLAR = [
@@ -45,14 +44,12 @@ DETAY_YOLLAR = [
     "/cdp/catalog/GetDetail",
 ]
 
-# Manifest ve lisans adreslerinin yanitta gecebilecegi anahtarlar
 MANIFEST_ANAHTARLARI = (
     "manifest", "manifesturl", "mpd", "mpdurl",
     "dashmanifest", "dashmanifesturl", "playbackurl",
 )
 LISANS_ANAHTARLARI = ("license", "licenseurl", "widevinelicenseurl", "drmlicenseurl")
 
-# Calisan konak, yol ve cihaz; oturum boyunca hatirlanir
 _CALISAN = None
 _CIHAZ_KIMLIK = ""
 
@@ -62,58 +59,79 @@ def olay(yazici, tur, **alanlar):
     yazici.yaz(json.dumps(alanlar, ensure_ascii=False))
 
 
-def cihaz_kimlik():
-    # Istekler arasinda sabit kalan rastgele cihaz kimligi
+def _cerez_haritasi(argumanlar):
+    # Cerez metni anahtar/deger haritasina cevrilir
+    sonuc = {}
+    for parca in (argumanlar.get("cerez") or "").split(";"):
+        parca = parca.strip()
+        if "=" not in parca:
+            continue
+        anahtar, deger = parca.split("=", 1)
+        sonuc[anahtar.strip()] = deger.strip()
+    return sonuc
+
+
+def cihaz_kimlik(argumanlar):
+    # Cerezde kayitli device-id varsa o kullanilir; yoksa sabit rastgele uretilir
     global _CIHAZ_KIMLIK
+    harita = _cerez_haritasi(argumanlar)
+    for anahtar in ("device-id", "deviceId", "session-id"):
+        deger = harita.get(anahtar) or ""
+        if len(deger) >= 10:
+            return deger
     if not _CIHAZ_KIMLIK:
         _CIHAZ_KIMLIK = "".join(random.choice("0123456789abcdef") for _ in range(40))
     return _CIHAZ_KIMLIK
 
 
 def giris_var(argumanlar):
-    # Giriş yapilmadiysa cerezde session-token bulunmaz
     return "session-token" in (argumanlar.get("cerez") or "")
 
 
-def basliklar(argumanlar):
-    # Prime istekleri masaüstü tarayıcı gibi görünmeli
+def basliklar(argumanlar, konak=WEB):
+    # Prime istekleri masaustu tarayici gibi gorunmeli
     return {
         "User-Agent": argumanlar.get("ua") or MASAUSTU_UA,
         "Cookie": argumanlar.get("cerez") or "",
         "Accept": "application/json, text/plain, */*",
         "Accept-Language": "tr-TR,tr;q=0.9,en-US;q=0.8,en;q=0.7",
-        "Origin": WEB,
-        "Referer": WEB + "/",
-        "x-requested-with": "XMLHttpRequest",
+        "Origin": konak,
+        "Referer": konak + "/",
         "Sec-Fetch-Dest": "empty",
         "Sec-Fetch-Mode": "cors",
         "Sec-Fetch-Site": "same-origin",
     }
 
 
-def istek(adres, argumanlar, params=None):
+def istek(adres, argumanlar, params=None, post=False):
+    konak = "/".join(adres.split("/")[:3])
+    bas = basliklar(argumanlar, konak)
     try:
-        yanit = requests.get(
-            adres,
-            headers=basliklar(argumanlar),
-            params=params,
-            timeout=ZAMAN_ASIMI,
-            allow_redirects=True,
-        )
+        if post:
+            bas["Content-Type"] = "application/x-www-form-urlencoded"
+            yanit = requests.post(
+                adres, headers=bas, data=params, timeout=ZAMAN_ASIMI, allow_redirects=True
+            )
+        else:
+            yanit = requests.get(
+                adres, headers=bas, params=params, timeout=ZAMAN_ASIMI, allow_redirects=True
+            )
         return yanit.status_code, yanit.text
     except Exception as hata:
         return 0, str(hata)
 
 
-def parametreler(cihaz, ek):
-    # Katalog isteklerinin zorunlu ortak parametreleri
+def parametreler(cihaz, ek, argumanlar):
     ortak = {
         "deviceTypeID": cihaz,
-        "deviceID": cihaz_kimlik(),
+        "deviceID": cihaz_kimlik(argumanlar),
         "marketplaceID": PAZAR,
         "format": "json",
         "version": "1",
         "gascEnabled": "true",
+        "operatingSystemName": "Linux",
+        "operatingSystemVersion": "1",
+        "firmware": "1",
     }
     ortak.update(ek or {})
     return ortak
@@ -125,7 +143,7 @@ def katalog_yolu(argumanlar, yollar, params):
 
     if _CALISAN:
         konak, yol, cihaz = _CALISAN
-        kod, govde = istek(konak + yol, argumanlar, parametreler(cihaz, params))
+        kod, govde = istek(konak + yol, argumanlar, parametreler(cihaz, params, argumanlar))
         if kod == 200 and govde:
             return kod, govde
 
@@ -137,7 +155,11 @@ def katalog_yolu(argumanlar, yollar, params):
 
     denemeler = []
     for konak, yol, cihaz in adaylar[:DENEME_SINIRI]:
-        kod, govde = istek(konak + yol, argumanlar, parametreler(cihaz, params))
+        gonder = parametreler(cihaz, params, argumanlar)
+        kod, govde = istek(konak + yol, argumanlar, gonder)
+        if kod == 400:
+            # GET kabul edilmediyse govde olarak tekrar denenir
+            kod, govde = istek(konak + yol, argumanlar, gonder, post=True)
         denemeler.append("%s%s=%s" % (konak.replace("https://", ""), yol, kod))
         if kod == 200 and govde:
             _CALISAN = (konak, yol, cihaz)
@@ -150,7 +172,6 @@ def katalog_yolu(argumanlar, yollar, params):
 
 
 def gomulu_cek(argumanlar, yollar):
-    # API tutmazsa sayfanin icindeki veriye dusulur
     son_kod = 0
     for konak in KONAKLAR:
         for yol in yollar:
@@ -162,7 +183,6 @@ def gomulu_cek(argumanlar, yollar):
 
 
 def nesne_kes(metin, bas):
-    # Baslangic parantezinden itibaren dengeli JSON nesnesini keser
     derinlik = 0
     tirnak = False
     kacis = False
@@ -189,7 +209,6 @@ def nesne_kes(metin, bas):
 
 
 def gomulu_nesneler(govde):
-    # HTML icine gomulu JSON parcalarindaki baslik nesnelerini cikarir
     metin = govde.replace('\\"', '"').replace("\\/", "/")
     sonuc = []
     for eslesme in re.finditer(r'\{"titleId"', metin):
@@ -208,7 +227,6 @@ def gomulu_nesneler(govde):
 
 
 def _yuru(dugum, toplayici, derinlik=0):
-    # Bilinmeyen JSON yapisinda ilgili alanlari bulmak icin tum agac gezilir
     if derinlik > 20:
         return
     if isinstance(dugum, dict):
@@ -279,7 +297,6 @@ def _raflar(govde):
 
 
 def _gomulu_raflar(govde):
-    # Gomulu veri raf adlarini tasimiyorsa tek raf halinde toplanir
     gruplar = {}
     for dugum in gomulu_nesneler(govde):
         oge = _oge(dugum)
@@ -326,7 +343,6 @@ def _sezonlar(govde):
     gorulen = set()
 
     def topla(dugum):
-        # Bolumlerin de sezon numarasi var; bolumleri burada atliyoruz
         if dugum.get("episodeNumber") is not None:
             return
         numara = dugum.get("seasonNumber")
@@ -410,9 +426,6 @@ def _ana_raflar(yazici, bayrak, argumanlar):
 
     if not raflar:
         kod2, html = gomulu_cek(argumanlar, ["/gp/video/storefront", "/"])
-        if bayrak.durduruldu():
-            olay(yazici, "iptal")
-            return
         if kod2 in (401, 403):
             olay(yazici, "oturum_bitti")
             return
@@ -539,7 +552,6 @@ def _detay(yazici, argumanlar):
 
 
 def _adres(deger):
-    # Deger duz metin olabilir ya da {"url": ...} gibi bir nesne
     if isinstance(deger, str):
         return deger if deger.startswith("http") else ""
     if isinstance(deger, dict):
@@ -551,7 +563,6 @@ def _adres(deger):
 
 
 def _hata_metni(veri):
-    # Yanit 200 gelse de icinde hata listesi olabilir; sebep kaybolmasin
     hatalar = veri.get("errors") if isinstance(veri, dict) else None
     if not isinstance(hatalar, list) or not hatalar:
         return ""
@@ -567,7 +578,6 @@ def _hata_metni(veri):
 
 
 def _kaynak_coz(veri):
-    # Derinligi bilinmeyen yanitta manifest, lisans, pssh, ses ve altyazi toplanir
     sonuc = {
         "mpd": "", "pssh": "", "lisans": "", "kidler": "",
         "sesler": [], "altyazilar": [],
@@ -588,7 +598,6 @@ def _kaynak_coz(veri):
             if anahtar in MANIFEST_ANAHTARLARI:
                 adres = _adres(deger)
                 if adres:
-                    # .mpd iceren adres her zaman tercih edilir
                     if not sonuc["mpd"]:
                         sonuc["mpd"] = adres
                     elif ".mpd" in adres and ".mpd" not in sonuc["mpd"]:
@@ -634,7 +643,6 @@ def _kaynak_coz(veri):
 
 
 def _kaynak(yazici, argumanlar):
-    # Oynatma ve indirme icin MPD, lisans adresi, PSSH, KID, ses ve altyazi
     kimlik = argumanlar.get("kimlik") or ""
     if not kimlik:
         olay(yazici, "hata", mesaj="Kimlik boş")
@@ -649,39 +657,38 @@ def _kaynak(yazici, argumanlar):
 
     temel = {
         "asin": kimlik,
-        "deviceID": cihaz_kimlik(),
-        "marketplaceID": PAZAR,
-        "format": "json",
-        "version": "1",
-        "gascEnabled": "true",
-        "firmware": "1",
-        "operatingSystemName": "Linux",
         "consumptionType": "Streaming",
         "resourceUsage": "ImmediateConsumption",
         "deviceStreamingTechnologyOverride": "DASH",
         "deviceProtocolOverride": "Https",
         "deviceDrmOverride": "CENC",
         "deviceBitrateAdaptationsOverride": "CVBR,CBR",
+        "deviceVideoMaterialType": malzeme,
         "videoMaterialType": malzeme,
         "supportedDRMKeyScheme": "DUAL_KEY",
         "subtitleFormat": "TTMLv2",
         "audioTrackId": ses,
         "languageFeature": "MLFv2",
-        "desiredResources": "PlaybackUrls,SubtitleUrls,ForcedNarratives,TransitionTimecodes",
+        "desiredResources": (
+            "PlaybackUrls,SubtitleUrls,ForcedNarratives,"
+            "TransitionTimecodes,WebDynamicMetadata"
+        ),
     }
 
     sonuc = None
     denemeler = []
 
-    # Once cerezle ayni cihaz kimligi, sonra bilinen cihaz kimligi denenir
     for cihaz in (CIHAZLAR[1], CIHAZLAR[0]):
-        params = dict(temel)
-        params["deviceTypeID"] = cihaz
+        params = parametreler(cihaz, temel, argumanlar)
 
         kod = 0
         govde = ""
         for konak in KONAKLAR:
             kod, govde = istek(konak + "/cdp/catalog/GetPlaybackResources", argumanlar, params)
+            if kod == 400:
+                kod, govde = istek(
+                    konak + "/cdp/catalog/GetPlaybackResources", argumanlar, params, post=True
+                )
             if kod == 200 and govde:
                 break
             if kod in (401, 403):
@@ -732,7 +739,6 @@ def _kaynak(yazici, argumanlar):
                     kidler.append(deger)
             sonuc["kidler"] = ",".join(kidler)
 
-    # Sifreli manifest varsa lisans adresi zorunlu
     if not sonuc["lisans"] and "ContentProtection" in mpd_metni:
         olay(yazici, "hata", mesaj="Manifest şifreli ama lisans adresi yanıtta yok")
         return
@@ -741,7 +747,6 @@ def _kaynak(yazici, argumanlar):
 
 
 def _lisans(yazici, argumanlar):
-    # pywidevine ile meydan okuma üretir, lisans sunucusuna gönderir, anahtarları döndürür
     pssh = argumanlar.get("pssh") or ""
     adres = argumanlar.get("lisans") or ""
     cdm_yolu = argumanlar.get("cdm") or ""
@@ -772,7 +777,7 @@ def _lisans(yazici, argumanlar):
     anahtarlar = []
     try:
         meydan = cdm.get_license_challenge(oturum, PSSH(pssh))
-        basliklar_lisans = basliklar(argumanlar)
+        basliklar_lisans = basliklar(argumanlar, WEB)
         basliklar_lisans["Content-Type"] = "application/octet-stream"
 
         yanit = requests.post(adres, data=meydan, headers=basliklar_lisans, timeout=ZAMAN_ASIMI)
