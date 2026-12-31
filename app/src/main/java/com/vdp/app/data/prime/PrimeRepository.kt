@@ -44,7 +44,6 @@ object PrimeRepository {
 
     fun kaynakTemizle() = synchronized(kaynakBellek) { kaynakBellek.clear() }
 
-    // Python çağrısının sonucu
     private sealed interface PySonuc {
         data class Veri(val json: JSONObject?) : PySonuc
         data class Dizi(val json: JSONArray) : PySonuc
@@ -173,11 +172,10 @@ object PrimeRepository {
             }
         }
 
-        // Son çare: katalogdan bilinen ad ve kapakla boş kabuk
-        if (ad.isBlank()) return PrimeSonuc.Hata("Başlık açılamadı")
+        // Son çare: boş kabuk; ad bilinmiyorsa kimlik yazılır
         return PrimeSonuc.Basarili(
             PrimeDetay(
-                baslik = PrimeBaslik(kimlik, ad, kapak, "", ""),
+                baslik = PrimeBaslik(kimlik, ad.ifBlank { kimlik }, kapak, "", ""),
                 ozet = "",
                 sezonlar = emptyList(),
                 bolumler = emptyList()
@@ -185,7 +183,7 @@ object PrimeRepository {
         )
     }
 
-    // Oynatma kaynağı
+    // Oynatma kaynağı: önce Python, olmazsa sayfadan yakalama
     suspend fun kaynak(
         context: Context,
         kimlik: String,
@@ -204,22 +202,19 @@ object PrimeRepository {
         val argumanlar = buildMap {
             put("kimlik", kimlik)
             put("cerez", cerez)
-            put("ua", PrimeSession.MASAUSTU_UA)
+            put("ua" to PrimeSession.MASAUSTU_UA)
             if (tur.isNotBlank()) put("tur", tur)
             if (ses.isNotBlank()) put("ses", ses)
         }
 
-        val sonuc = withTimeoutOrNull(PY_SINIR) { pyCagir("kaynak", argumanlar) }
-            ?: return PrimeSonuc.Hata("Kaynak isteği zaman aşımına uğradı")
+        val py = withTimeoutOrNull(PY_SINIR) { pyCagir("kaynak", argumanlar) }
+        if (py is PySonuc.Oturum) return PrimeSonuc.OturumBitti
 
-        return when (sonuc) {
-            PySonuc.Oturum -> PrimeSonuc.OturumBitti
-            is PySonuc.Hata -> PrimeSonuc.Hata(sonuc.mesaj)
-            is PySonuc.Veri -> {
-                val veri = sonuc.json ?: return PrimeSonuc.Hata("Kaynak boş döndü")
-                val mpd = veri.optString("mpd")
-                if (mpd.isBlank()) return PrimeSonuc.Hata("MPD adresi yanıtta yok")
-
+        var pyHata = "Python yanıt vermedi"
+        if (py is PySonuc.Veri) {
+            val veri = py.json
+            val mpd = veri?.optString("mpd") ?: ""
+            if (mpd.isNotBlank()) {
                 val cozulen = PrimeKaynak(
                     mpd = mpd,
                     lisans = veri.optString("lisans"),
@@ -228,14 +223,25 @@ object PrimeRepository {
                     altyazilar = veri.optJSONArray("altyazilar").oku { it.altyaziOku() }
                 )
                 kaynakYaz(anahtar, cozulen)
-                PrimeSonuc.Basarili(cozulen)
+                return PrimeSonuc.Basarili(cozulen)
+            }
+            pyHata = "MPD adresi yanıtta yok"
+        } else if (py is PySonuc.Hata) {
+            pyHata = py.mesaj
+        }
+
+        // Python tutmadı; sayfanın kendi isteği yakalanır
+        when (val yakalanan = KaynakYakala.al(context, kimlik)) {
+            is PrimeSonuc.Basarili -> {
+                kaynakYaz(anahtar, yakalanan.veri)
+                return yakalanan
             }
 
-            is PySonuc.Dizi -> PrimeSonuc.Hata("Kaynak biçimi beklenmedik")
+            PrimeSonuc.OturumBitti -> return PrimeSonuc.OturumBitti
+            is PrimeSonuc.Hata -> return PrimeSonuc.Hata("$pyHata · yakalama: ${yakalanan.mesaj}")
         }
     }
 
-    // Python görevini çalıştırır, ilk sonuç olayında döner
     private suspend fun pyCagir(gorev: String, argumanlar: Map<String, String>): PySonuc =
         suspendCancellableCoroutine { islem ->
             var kimlik: String? = null
