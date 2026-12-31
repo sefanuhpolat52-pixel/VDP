@@ -18,6 +18,7 @@ import com.vdp.app.data.db.Indirme
 import com.vdp.app.data.db.VdpDb
 import com.vdp.app.data.prefs.AyarlarDeposu
 import com.vdp.app.data.prime.PrimeSession
+import com.vdp.app.data.prime.PrimeTercih
 import com.vdp.app.python.PythonBridge
 import com.vdp.app.util.AdSablonu
 import com.vdp.app.util.Cdm
@@ -232,6 +233,9 @@ object IndirmeMotoru {
 
         val argumanlar = mapOf(
             "gorev" to "indir",
+            "kimlik" to (kayit.bolum ?: kayit.kimlik),
+            "cihaz" to PrimeTercih.cihazKimlik(context),
+            "hd" to if (kayit.yukseklik > 600) "1" else "0",
             "mpd" to (kayit.mpd ?: ""),
             "lisans" to (kayit.lisans ?: ""),
             "pssh" to (kayit.anahtar ?: ""),
