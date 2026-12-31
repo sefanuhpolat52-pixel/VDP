@@ -14,25 +14,28 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 // Sayfanın kendi oynatıcısı MPD ve lisans adresini üretir
-// Görünmez WebView sayfayı açar, gelen yanıtı okur
+// Görünmez WebView sayfayı açar, oynat düğmesine basar, gelen yanıtı okur
 object KaynakYakala {
 
-    // fetch ve XHR sarılır; ilgili yanıt köprüye gönderilir
+    // fetch ve XHR sarılır; ilgili istek ve yanıt köprüye gönderilir
     private const val BETIK = """(function(){
   if (window.__vdpKuruldu) return;
   window.__vdpKuruldu = true;
-  function bildir(u, g) {
-    try { AndroidKopru.yakala(String(u), String(g || "")); } catch (e) {}
+  function bildir(u, g, tur) {
+    try { AndroidKopru.yakala(String(u), String(g || ""), String(tur)); } catch (e) {}
   }
   var ilgi = /GetPlaybackResources|manifest|\.mpd|license/i;
   var of = window.fetch;
   if (of) {
     window.fetch = function () {
       var u = arguments[0];
+      if (ilgi.test(String(u))) bildir(u, "", "istek");
       var s = of.apply(this, arguments);
       try {
         s.then(function (y) {
-          y.clone().text().then(function (t) { if (ilgi.test(String(u))) bildir(u, t); }).catch(function(){});
+          y.clone().text().then(function (t) {
+            if (ilgi.test(String(u))) bildir(u, t, "yanit");
+          }).catch(function(){});
         });
       } catch (e) {}
       return s;
@@ -43,11 +46,40 @@ object KaynakYakala {
   XMLHttpRequest.prototype.open = function (m, u) { this.__u = u; return oo.apply(this, arguments); };
   XMLHttpRequest.prototype.send = function () {
     var x = this;
+    if (ilgi.test(String(x.__u))) bildir(x.__u, "", "istek");
     x.addEventListener('load', function () {
-      try { if (ilgi.test(String(x.__u))) bildir(x.__u, x.responseText); } catch (e) {}
+      try { if (ilgi.test(String(x.__u))) bildir(x.__u, x.responseText, "yanit"); } catch (e) {}
     });
     return os.apply(this, arguments);
   };
+})()"""
+
+    // Oynat düğmesini arar ve basar
+    private const val OYNAT_BETIGI = """(function(){
+  if (window.__vdpOynat) return "zaten";
+  window.__vdpOynat = true;
+  var seciciler = [
+    '[data-testid="play-button"]',
+    '[data-testid*=play] button',
+    'button[aria-label*="Oynat"]',
+    'button[aria-label*="Play"]',
+    'a[href*="/player/"]',
+    '.play-btn'
+  ];
+  var bulundu = false;
+  function dene() {
+    for (var i = 0; i < seciciler.length; i++) {
+      var d = document.querySelector(seciciler[i]);
+      if (d) { d.click(); bulundu = true; return; }
+    }
+  }
+  dene();
+  var n = 0;
+  var t = setInterval(function () {
+    if (bulundu || n++ > 24) { clearInterval(t); return; }
+    dene();
+  }, 500);
+  return bulundu ? "basti" : "dugme yok";
 })()"""
 
     private val MANIFEST =
@@ -55,6 +87,16 @@ object KaynakYakala {
     private val LISANS = listOf("license", "licenseurl", "widevinelicenseurl", "drmlicenseurl")
     private val SES_ANAHTAR = listOf("audiotracks", "audiotracklist")
     private val ALT_ANAHTAR = listOf("subtitleurls", "subtitletracks")
+
+    // Teşhis için tutulan kısa liste
+    private val gorulen = ArrayDeque<String>()
+
+    private fun kaydet(metin: String) {
+        synchronized(gorulen) {
+            gorulen.addLast(metin.take(120))
+            while (gorulen.size > 12) gorulen.removeFirst()
+        }
+    }
 
     private fun adres(deger: Any?): String {
         if (deger is String) return if (deger.startsWith("http")) deger else ""
@@ -158,17 +200,22 @@ object KaynakYakala {
         return PrimeKaynak(mpd, lisans, pssh, sesler, altyazilar)
     }
 
-    // Sayfayı açar, ilk uygun yanıtı döndürür
+    // Sayfayı açar, oynatmayı başlatır, ilk uygun yanıtı döndürür
     @SuppressLint("SetJavaScriptEnabled")
     suspend fun al(context: Context, kimlik: String): PrimeSonuc<PrimeKaynak> =
         withContext(Dispatchers.Main) {
+            synchronized(gorulen) { gorulen.clear() }
+
             val sonuc = CompletableDeferred<PrimeSonuc<PrimeKaynak>>()
             val uygulama = context.applicationContext
+            var oynatDurumu = "denenmedi"
+            var sayfa = ""
 
             val web = WebView(uygulama)
             try {
                 web.settings.javaScriptEnabled = true
                 web.settings.domStorageEnabled = true
+                web.settings.databaseEnabled = true
                 web.settings.mediaPlaybackRequiresUserGesture = false
                 web.settings.userAgentString = PrimeSession.MASAUSTU_UA
 
@@ -187,8 +234,11 @@ object KaynakYakala {
 
                 web.addJavascriptInterface(object {
                     @JavascriptInterface
-                    fun yakala(url: String, govde: String) {
+                    fun yakala(url: String, govde: String, tur: String) {
+                        kaydet("$tur: $url")
+                        if (tur != "yanit" || govde.isBlank()) return
                         if (sonuc.isCompleted) return
+
                         val kaynak = coz(govde) ?: return
                         if (kaynak.mpd.isBlank()) return
                         sonuc.complete(PrimeSonuc.Basarili(kaynak))
@@ -201,20 +251,35 @@ object KaynakYakala {
                         url: String?,
                         favicon: android.graphics.Bitmap?
                     ) {
+                        sayfa = url ?: ""
                         gorsel.evaluateJavascript(BETIK, null)
                     }
 
                     override fun onPageFinished(gorsel: WebView, url: String?) {
+                        sayfa = url ?: ""
                         gorsel.evaluateJavascript(BETIK, null)
+
+                        // Sayfa yerleşsin, sonra oynat düğmesine bas
+                        gorsel.postDelayed({
+                            gorsel.evaluateJavascript(BETIK, null)
+                            gorsel.evaluateJavascript(OYNAT_BETIGI) { cevap ->
+                                oynatDurumu = cevap ?: "cevapsiz"
+                            }
+                        }, 2500)
                     }
                 }
 
                 web.loadUrl("https://www.primevideo.com/detail/$kimlik")
 
-                withTimeoutOrNull(35_000) { sonuc.await() }
-                    ?: PrimeSonuc.Hata("Yakalama zaman aşımı")
+                withTimeoutOrNull(45_000) { sonuc.await() } ?: run {
+                    val liste = synchronized(gorulen) { gorulen.joinToString(" | ") }
+                    PrimeSonuc.Hata(
+                        "yakalanan istek yok (oynat=$oynatDurumu, sayfa=$sayfa, " +
+                            "gorulen=${if (liste.isBlank()) "yok" else liste})"
+                    )
+                }
             } catch (hata: Exception) {
-                PrimeSonuc.Hata("Yakalama hatası: ${hata.message}")
+                PrimeSonuc.Hata("yakalama hatası: ${hata.javaClass.simpleName}: ${hata.message}")
             } finally {
                 try {
                     web.stopLoading()
