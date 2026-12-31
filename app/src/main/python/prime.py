@@ -15,17 +15,17 @@ MASAUSTU_UA = (
 
 WEB = "https://www.primevideo.com"
 
-# Katalog önce web konaginda denenir; tutmazsa bolge konaklari
+# Katalog once web konaginda denenir; tutmazsa bolge konaklari
 KONAKLAR = [
     WEB,
     "https://atv-ps.primevideo.com",
     "https://atv-ps-eu.primevideo.com",
 ]
 
-CIHAZLAR = ["gti-web", "AOAGZA014O5RE"]
+CIHAZLAR = ["AOAGZA014O5RE", "gti-web"]
 
 PAZAR = "A3K6Y4MI8GDYMT"
-ZAMAN_ASIMI = 10
+ZAMAN_ASIMI = 12
 DENEME_SINIRI = 7
 
 HOME_YOLLAR = [
@@ -44,6 +44,7 @@ DETAY_YOLLAR = [
     "/cdp/catalog/GetDetail",
 ]
 
+# Manifest ve lisans adreslerinin yanitta gecebilecegi anahtarlar
 MANIFEST_ANAHTARLARI = (
     "manifest", "manifesturl", "mpd", "mpdurl",
     "dashmanifest", "dashmanifesturl", "playbackurl",
@@ -52,6 +53,10 @@ MANIFEST_ANAHTARLARI = (
 LISANS_ANAHTARLARI = (
     "license", "licenseurl", "licenseurls", "widevinelicenseurl", "drmlicenseurl",
 )
+
+# Calisan konak, yol ve cihaz; oturum boyunca hatirlanir
+_CALISAN = None
+_CIHAZ_KIMLIK = ""
 
 
 def olay(yazici, tur, **alanlar):
@@ -72,14 +77,14 @@ def _cerez_haritasi(argumanlar):
 
 
 def cihaz_kimlik(argumanlar):
-    # Sadece gercek device-id kullanilir; session-id cihaz kimligi degildir
+    # Sadece gercek device-id kullanilir; yoksa 56 karakter hex uretilir
     global _CIHAZ_KIMLIK
     harita = _cerez_haritasi(argumanlar)
     deger = harita.get("device-id") or harita.get("deviceId") or ""
-    if len(deger) >= 20:
+    if len(deger) >= 40:
         return deger
     if not _CIHAZ_KIMLIK:
-        _CIHAZ_KIMLIK = "".join(random.choice("0123456789abcdef") for _ in range(40))
+        _CIHAZ_KIMLIK = "".join(random.choice("0123456789abcdef") for _ in range(56))
     return _CIHAZ_KIMLIK
 
 
@@ -121,17 +126,19 @@ def istek(adres, argumanlar, params=None, post=False):
 
 
 def parametreler(cihaz, ek, argumanlar):
+    # Calisan istegin ortak parametreleri
     ortak = {
         "deviceTypeID": cihaz,
         "deviceID": cihaz_kimlik(argumanlar),
+        "firmware": "1",
         "marketplaceID": PAZAR,
         "format": "json",
+        "version": "1",
         "gascEnabled": "true",
-        "operatingSystemName": "Linux",
-        "firmware": "1",
     }
     ortak.update(ek or {})
     return ortak
+
 
 def katalog_yolu(argumanlar, yollar, params):
     # Once bilinen calisan ikili, sonra sirayla adaylar denenir
@@ -154,7 +161,6 @@ def katalog_yolu(argumanlar, yollar, params):
         gonder = parametreler(cihaz, params, argumanlar)
         kod, govde = istek(konak + yol, argumanlar, gonder)
         if kod == 400:
-            # GET kabul edilmediyse govde olarak tekrar denenir
             kod, govde = istek(konak + yol, argumanlar, gonder, post=True)
         denemeler.append("%s%s=%s" % (konak.replace("https://", ""), yol, kod))
         if kod == 200 and govde:
@@ -164,7 +170,6 @@ def katalog_yolu(argumanlar, yollar, params):
             return kod, ""
 
     _CALISAN = None
-    _CIHAZ_KIMLIK = ""
     return 404, " | ".join(denemeler)
 
 
@@ -570,7 +575,24 @@ def _adres(deger):
     return ""
 
 
+def _hata_metni(veri):
+    # Yanit 200 gelse de icinde hata listesi olabilir; sebep kaybolmasin
+    hatalar = veri.get("errors") if isinstance(veri, dict) else None
+    if not isinstance(hatalar, list) or not hatalar:
+        return ""
+    parcalar = []
+    for hata in hatalar[:3]:
+        if isinstance(hata, dict):
+            metin = hata.get("message") or hata.get("code") or ""
+            if metin:
+                parcalar.append(str(metin))
+        elif isinstance(hata, str):
+            parcalar.append(hata)
+    return " | ".join(parcalar)
+
+
 def _kaynak_coz(veri):
+    # Derinligi bilinmeyen yanitta manifest, lisans, pssh, ses ve altyazi toplanir
     sonuc = {
         "mpd": "", "pssh": "", "lisans": "", "kidler": "",
         "sesler": [], "altyazilar": [],
@@ -634,22 +656,9 @@ def _kaynak_coz(veri):
 
     return sonuc
 
-def _hata_metni(veri):
-    # Yanit 200 gelse de icinde hata listesi olabilir; sebep kaybolmasin
-    hatalar = veri.get("errors") if isinstance(veri, dict) else None
-    if not isinstance(hatalar, list) or not hatalar:
-        return ""
-    parcalar = []
-    for hata in hatalar[:3]:
-        if isinstance(hata, dict):
-            metin = hata.get("message") or hata.get("code") or ""
-            if metin:
-                parcalar.append(str(metin))
-        elif isinstance(hata, str):
-            parcalar.append(hata)
-    return " | ".join(parcalar)
 
 def _kaynak(yazici, argumanlar):
+    # Oynatma ve indirme icin MPD, lisans adresi, PSSH, KID, ses ve altyazi
     kimlik = argumanlar.get("kimlik") or ""
     if not kimlik:
         olay(yazici, "hata", mesaj="Kimlik boş")
@@ -662,22 +671,27 @@ def _kaynak(yazici, argumanlar):
     tur = (argumanlar.get("tur") or "").strip().lower()
     malzeme = "Episode" if tur in ("episode", "bolum", "bölüm") else "Feature"
 
+    # Calisan istek ornegiyle ayni parametre seti
     temel = {
         "asin": kimlik,
         "consumptionType": "Streaming",
-        "desiredResources": "PlaybackUrls,SubtitleUrls",
+        "resourceUsage": "ImmediateConsumption",
         "deviceStreamingTechnologyOverride": "DASH",
         "deviceProtocolOverride": "Https",
         "deviceDrmOverride": "CENC",
-        "resourceUsage": "ImmediateConsumption",
+        "deviceBitrateAdaptationsOverride": "CVBR,CBR",
         "videoMaterialType": malzeme,
+        "supportedDRMKeyScheme": "DUAL_KEY",
+        "subtitleFormat": "TTMLv2",
         "audioTrackId": ses,
+        "languageFeature": "MLFv2",
+        "desiredResources": "PlaybackUrls,SubtitleUrls,ForcedNarratives,TransitionTimecodes",
     }
 
     sonuc = None
     denemeler = []
 
-    for cihaz in (CIHAZLAR[1], CIHAZLAR[0]):
+    for cihaz in CIHAZLAR:
         params = parametreler(cihaz, temel, argumanlar)
 
         kod = 0
@@ -748,6 +762,7 @@ def _kaynak(yazici, argumanlar):
 
 
 def _lisans(yazici, argumanlar):
+    # pywidevine ile meydan okuma üretir, lisans sunucusuna gönderir, anahtarları döndürür
     pssh = argumanlar.get("pssh") or ""
     adres = argumanlar.get("lisans") or ""
     cdm_yolu = argumanlar.get("cdm") or ""
