@@ -1,15 +1,19 @@
-# Bölüm indirme hattı: MPD çözümü, segment indirme, çözme ve mkv muxing
-# Kotlin tarafı "indir" görevini çağırır; ilerleme JSON satırlarıyla akar
+# Bölüm indirme hattı: kaynak tazeleme, segment indirme, çözme ve mkv muxing
+# Kaynak her indirmede yeniden çözülür; MPD ve lisans adresleri bayatlamaz
+import base64
 import json
 import math
 import os
 import re
+import shutil
 import subprocess
 import threading
 import xml.etree.ElementTree as ET
 from concurrent.futures import ThreadPoolExecutor
 
 import requests
+
+import prime
 
 ZAMAN_ASIMI = 25
 DENEME = 3
@@ -98,11 +102,19 @@ def _coz(metin, mpd_adresi):
             break
 
     sure = 0.0
-    for donem in _bul(kok, "Period"):
-        sure = _sure(_ozellik(donem, "duration", ""))
-        break
+    for anahtar in ("mediaPresentationDuration", "maxSegmentDuration"):
+        deger = _ozellik(kok, anahtar, "")
+        if deger:
+            sure = _sure(deger)
+            break
+    if sure <= 0:
+        for donem in _bul(kok, "Period"):
+            sure = _sure(_ozellik(donem, "duration", ""))
+            break
 
     kanallar = []
+    sifreli = False
+
     for adaptasyon in _bul(kok, "AdaptationSet"):
         tur = _ozellik(adaptasyon, "contentType", "")
         mime = _ozellik(adaptasyon, "mimeType", "")
@@ -125,8 +137,12 @@ def _coz(metin, mpd_adresi):
 
         kid = ""
         for koruma in _bul(adaptasyon, "ContentProtection"):
+            if _ozellik(koruma, "schemeIdUri", "").find("widevine") >= 0:
+                sifreli = True
             if not kid:
                 kid = _ozellik(koruma, "default_KID", "").replace("-", "").lower()
+        if kid:
+            sifreli = True
 
         for temsil in _bul(adaptasyon, "Representation"):
             temsil_taban = _taban(temsil, adapt_taban)
@@ -141,7 +157,6 @@ def _coz(metin, mpd_adresi):
             bant = int(_ozellik(temsil, "bandwidth", "0") or 0)
 
             if sablon is None:
-                # Altyazılar tek dosya olabilir; BaseURL yeterli
                 if tur == "altyazi":
                     kanallar.append({
                         "tur": tur, "kimlik": _ozellik(temsil, "id", ""), "yukseklik": 0,
@@ -180,7 +195,7 @@ def _coz(metin, mpd_adresi):
                 "parcalar": parcalar,
             })
 
-    return kanallar, sure
+    return kanallar, sure, sifreli
 
 
 def _anahtarlar(pssh, lisans, cdm_yolu, basliklar):
@@ -198,7 +213,6 @@ def _anahtarlar(pssh, lisans, cdm_yolu, basliklar):
         yanit = requests.post(lisans, data=meydan, headers=baslik, timeout=ZAMAN_ASIMI)
         if yanit.status_code != 200:
             raise RuntimeError("Lisans reddedildi (kod %s)" % yanit.status_code)
-        import base64
         cdm.parse_license(oturum, base64.b64encode(yanit.content).decode())
         sonuc = {}
         for anahtar in cdm.get_keys(oturum):
@@ -253,21 +267,30 @@ def _ffmpeg(ffmpeg_yolu, argumanlar):
 
 
 def _birlestir(ffmpeg_yolu, parcalar, cikti, anahtar):
-    liste = cikti + ".txt"
-    with open(liste, "w", encoding="utf-8") as dosya:
-        for parca in parcalar:
-            dosya.write("file '%s'\n" % parca.replace("'", "'\\''"))
+    # Parçalar tek dosyada birleştirilir; çözme mp4 demuxer'ında yapılır
+    ham = cikti + ".ham"
+    try:
+        with open(ham, "wb") as hedef:
+            for parca in parcalar:
+                with open(parca, "rb") as kaynak:
+                    shutil.copyfileobj(kaynak, hedef)
+    except Exception as hata:
+        return False, "Parçalar birleştirilemedi: %s" % hata
+
     argumanlar = [
-        "-y", "-f", "concat", "-safe", "0",
+        "-y", "-f", "mp4",
         "-allowed_extensions", "ALL",
         "-protocol_whitelist", "file,crypto,data",
-        "-i", liste,
     ]
     if anahtar:
         argumanlar += ["-decryption_key", anahtar]
-    argumanlar += ["-c", "copy", "-f", "mp4", cikti]
-    kod, cikti_metni = _ffmpeg(ffmpeg_yolu, argumanlar)
-    return kod == 0 and os.path.exists(cikti) and os.path.getsize(cikti) > 0, cikti_metni
+    argumanlar += ["-i", ham, "-c", "copy", "-f", "mp4", cikti]
+
+    kod, metin = _ffmpeg(ffmpeg_yolu, argumanlar)
+    if kod != 0 or not os.path.exists(cikti):
+        return False, metin
+    os.remove(ham)
+    return True, metin
 
 
 def _muxle(ffmpeg_yolu, video, sesler, altyazilar, cikti, varsayilan_ses):
@@ -291,8 +314,8 @@ def _muxle(ffmpeg_yolu, video, sesler, altyazilar, cikti, varsayilan_ses):
         argumanlar += ["-disposition:s:%d" % sira, "forced" if zorla else "0"]
 
     argumanlar += ["-c", "copy", "-f", "matroska", cikti]
-    kod, cikti_metni = _ffmpeg(ffmpeg_yolu, argumanlar)
-    return kod == 0 and os.path.exists(cikti), cikti_metni
+    kod, metin = _ffmpeg(ffmpeg_yolu, argumanlar)
+    return kod == 0 and os.path.exists(cikti), metin
 
 
 def _altyazi(ffmpeg_yolu, kaynak, hedef):
@@ -300,36 +323,70 @@ def _altyazi(ffmpeg_yolu, kaynak, hedef):
     return kod == 0 and os.path.exists(hedef)
 
 
+def _kaynak_tazele(argumanlar, basliklar):
+    # MPD ve lisans her zaman yeniden çözülür; altyazı URL'leri de buradan gelir
+    kimlik = argumanlar.get("kimlik") or ""
+    if not kimlik:
+        return {
+            "mpd": argumanlar.get("mpd") or "",
+            "lisans": argumanlar.get("lisans") or "",
+            "pssh": argumanlar.get("pssh") or "",
+            "altyazilar": [],
+        }
+    hd = (argumanlar.get("hd") or "0") == "1"
+    cozulen = prime.kaynak_coz(
+        {
+            "cerez": argumanlar.get("cerez") or "",
+            "ua": argumanlar.get("ua") or "",
+            "cihaz": argumanlar.get("cihaz") or "",
+        },
+        kimlik,
+        argumanlar.get("tur") or "",
+        hd,
+    )
+    return cozulen
+
+
 def indir(yazici, bayrak, argumanlar):
-    mpd = argumanlar.get("mpd") or ""
-    lisans = argumanlar.get("lisans") or ""
-    pssh = argumanlar.get("pssh") or ""
     cdm_yolu = argumanlar.get("cdm") or ""
     ffmpeg_yolu = argumanlar.get("ffmpeg") or ""
     gecici = argumanlar.get("gecici") or ""
     hedef = argumanlar.get("hedef") or ""
-    yukseklik = int(argumanlar.get("yukseklik") or 1080)
+    yukseklik = int(argumanlar.get("yukseklik") or 480)
     istenen_ses = [d for d in (argumanlar.get("sesler") or "").split(",") if d]
     istenen_alt = [d for d in (argumanlar.get("altyazilar") or "").split(",") if d]
     varsayilan_ses = argumanlar.get("varsayilan_ses") or "tr"
     eszamanli = max(1, min(8, int(argumanlar.get("eszamanli") or 5)))
 
-    if not mpd or not ffmpeg_yolu or not gecici or not hedef:
+    if not ffmpeg_yolu or not gecici or not hedef:
         olay(yazici, "hata", mesaj="Eksik argüman")
         return
 
     basliklar = {
         "User-Agent": argumanlar.get("ua") or "Mozilla/5.0",
         "Cookie": argumanlar.get("cerez") or "",
+        "Origin": "https://www.primevideo.com",
+        "Referer": "https://www.primevideo.com/",
     }
 
     oturum = requests.Session()
 
-    # 1) Manifest
+    # 1) Kaynak tazelenir
+    try:
+        kaynak = _kaynak_tazele(argumanlar, basliklar)
+    except Exception as hata:
+        olay(yazici, "hata", mesaj="Kaynak çözülemedi: %s" % hata)
+        return
+
+    mpd = kaynak.get("mpd") or ""
+    lisans = kaynak.get("lisans") or ""
+    pssh = kaynak.get("pssh") or ""
+
+    # 2) Manifest
     try:
         yanit = oturum.get(mpd, headers=basliklar, timeout=ZAMAN_ASIMI)
         yanit.raise_for_status()
-        kanallar, sure = _coz(yanit.text, mpd)
+        kanallar, sure, sifreli = _coz(yanit.text, mpd)
     except Exception as hata:
         olay(yazici, "hata", mesaj="Manifest okunamadı: %s" % hata)
         return
@@ -339,7 +396,7 @@ def indir(yazici, bayrak, argumanlar):
         olay(yazici, "hata", mesaj="Video parçası yok")
         return
 
-    # 2) Parça seçimi: kalite tavanına en yakın, tercihen h264
+    # 3) Parça seçimi: kalite tavanına en yakın
     uygun = [k for k in videolar if k["yukseklik"] <= yukseklik] or videolar
     uygun.sort(key=lambda k: (k["yukseklik"], k["bant"]))
     video = uygun[-1]
@@ -357,12 +414,11 @@ def indir(yazici, bayrak, argumanlar):
 
     altyazilar = [
         k for k in kanallar
-        if k["tur"] == "altyazi" and any(k["dil"].startswith(d) for d in istenen_alt)
+        if k["tur"] == "altyazi" and (not istenen_alt or any(k["dil"].startswith(d) for d in istenen_alt))
     ][:8]
 
-    # 3) Anahtarlar
+    # 4) Anahtarlar
     anahtar_haritasi = {}
-    sifreli = bool(video["kid"]) or any(k["kid"] for k in sesler)
     if sifreli:
         if not lisans or not pssh or not cdm_yolu:
             olay(yazici, "hata", mesaj="Şifreli içerik ama lisans bilgisi eksik")
@@ -376,12 +432,12 @@ def indir(yazici, bayrak, argumanlar):
             olay(yazici, "hata", mesaj="Lisans anahtar döndürmedi")
             return
 
-    # 4) Boyut tahmini ve yer bildirimi
+    # 5) Boyut tahmini
     toplam_bant = video["bant"] + sum(k["bant"] for k in sesler)
     tahmin = int(toplam_bant / 8 * sure) if sure > 0 else 0
     olay(yazici, "boyut", bayt=tahmin)
 
-    # 5) Segment indirme
+    # 6) Segment indirme
     os.makedirs(gecici, exist_ok=True)
     isler = []
     for sira, kanal in enumerate([video] + sesler):
@@ -424,10 +480,13 @@ def indir(yazici, bayrak, argumanlar):
 
     olay(yazici, "ilerleme", yuzde=88)
 
-    # 6) Çözme ve birleştirme
+    # 7) Çözme ve birleştirme
     cozulen = []
     for sira, kanal in enumerate([video] + sesler):
         anahtar = anahtar_haritasi.get(kanal["kid"], "")
+        if sifreli and not anahtar:
+            olay(yazici, "hata", mesaj="Parçanın anahtarı yok (kid: %s)" % (kanal["kid"] or "-"))
+            return
         cikti = os.path.join(gecici, "c%d.mp4" % sira)
         tamam, metin = _birlestir(ffmpeg_yolu, kanal["yerel"], cikti, anahtar)
         if not tamam:
@@ -437,10 +496,18 @@ def indir(yazici, bayrak, argumanlar):
 
     olay(yazici, "ilerleme", yuzde=92)
 
-    # 7) Altyazılar
+    # 8) Altyazılar: MPD kanalları ve PRS URL'leri birlikte
+    adresler = {}
+    for alt in kaynak.get("altyazilar") or []:
+        dil = (alt.get("dil") or "")[:2]
+        if dil and dil not in adresler:
+            adresler[dil] = alt.get("url") or ""
+
     alt_dosyalar = []
-    for sira, kanal in enumerate(altyazilar):
-        adres = kanal["parcalar"][0] if kanal["parcalar"] else ""
+    sira = 0
+    for kanal in altyazilar:
+        dil = kanal["dil"][:2]
+        adres = adresler.get(dil) or (kanal["parcalar"][0] if kanal["parcalar"] else "")
         if not adres:
             continue
         ham = os.path.join(gecici, "a%d.ttml" % sira)
@@ -450,12 +517,14 @@ def indir(yazici, bayrak, argumanlar):
             with open(ham, "wb") as dosya:
                 dosya.write(yanit.content)
         except Exception:
+            sira += 1
             continue
         srt = os.path.join(gecici, "a%d.srt" % sira)
         if _altyazi(ffmpeg_yolu, ham, srt):
             alt_dosyalar.append((srt, kanal["dil"], kanal["zorla"]))
+        sira += 1
 
-    # 8) Muxing
+    # 9) Muxing
     ses_dosyalar = [(cozulen[sira + 1], sesler[sira]["dil"]) for sira in range(len(sesler))]
     tamam, metin = _muxle(
         ffmpeg_yolu, cozulen[0], ses_dosyalar, alt_dosyalar, hedef, varsayilan_ses
