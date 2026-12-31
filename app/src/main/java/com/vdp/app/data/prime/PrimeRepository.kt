@@ -51,8 +51,8 @@ object PrimeRepository {
         data class Hata(val mesaj: String) : PySonuc
     }
 
-    private const val PY_SINIR = 45_000L
-    private const val PY_KISA = 20_000L
+    private const val PY_SINIR = 60_000L
+    private const val PY_KISA = 25_000L
 
     private fun metinListesi(metin: String): JSONArray = try {
         JSONArray(metin)
@@ -69,6 +69,13 @@ object PrimeRepository {
         }
         return sonuc
     }
+
+    // Python'a her çağrıda giden ortak alanlar
+    private fun ortak(context: Context, cerez: String): MutableMap<String, String> = mutableMapOf(
+        "cerez" to cerez,
+        "ua" to PrimeSession.MASAUSTU_UA,
+        "cihaz" to PrimeTercih.cihazKimlik(context)
+    )
 
     suspend fun dogrula(context: Context): Boolean = PrimeSession.varMi(context)
 
@@ -94,9 +101,8 @@ object PrimeRepository {
         val cerez = PrimeSession.cerez(context) ?: return PrimeSonuc.OturumBitti
         PythonBridge.baslat(context)
 
-        val py = withTimeoutOrNull(PY_KISA) {
-            pyCagir("ara", mapOf("terim" to terim, "cerez" to cerez, "ua" to PrimeSession.MASAUSTU_UA))
-        }
+        val argumanlar = ortak(context, cerez).apply { put("terim", terim) }
+        val py = withTimeoutOrNull(PY_KISA) { pyCagir("ara", argumanlar) }
         if (py is PySonuc.Dizi) {
             val ogeler = py.json.oku { it.baslikOku() }
             if (ogeler.isNotEmpty()) return PrimeSonuc.Basarili(ogeler)
@@ -134,9 +140,8 @@ object PrimeRepository {
         val cerez = PrimeSession.cerez(context) ?: return PrimeSonuc.OturumBitti
         PythonBridge.baslat(context)
 
-        val py = withTimeoutOrNull(PY_KISA) {
-            pyCagir("detay", mapOf("kimlik" to kimlik, "cerez" to cerez, "ua" to PrimeSession.MASAUSTU_UA))
-        }
+        val argumanlar = ortak(context, cerez).apply { put("kimlik", kimlik) }
+        val py = withTimeoutOrNull(PY_KISA) { pyCagir("detay", argumanlar) }
 
         if (py is PySonuc.Veri) {
             val veri = py.json
@@ -191,19 +196,19 @@ object PrimeRepository {
         if (kimlik.isBlank()) return PrimeSonuc.Hata("Kimlik boş")
         if (!PrimeSession.varMi(context)) return PrimeSonuc.OturumBitti
 
-        val anahtar = if (ses == "all" || ses.isBlank()) kimlik else "$kimlik|$ses"
+        val hd = PrimeTercih.hdDene(context)
+        val anahtar = listOf(kimlik, tur, if (hd) "hd" else "sd", ses).joinToString("|")
         kaynakOku(anahtar)?.let { return PrimeSonuc.Basarili(it) }
 
         val cerez = PrimeSession.cerez(context) ?: return PrimeSonuc.OturumBitti
         PythonBridge.baslat(context)
 
-        val argumanlar = mutableMapOf(
-            "kimlik" to kimlik,
-            "cerez" to cerez,
-            "ua" to PrimeSession.MASAUSTU_UA
-        )
-        if (tur.isNotBlank()) argumanlar["tur"] = tur
-        if (ses.isNotBlank()) argumanlar["ses"] = ses
+        val argumanlar = ortak(context, cerez).apply {
+            put("kimlik", kimlik)
+            put("hd", if (hd) "1" else "0")
+            if (tur.isNotBlank()) put("tur", tur)
+            if (ses.isNotBlank()) put("ses", ses)
+        }
 
         val py = withTimeoutOrNull(PY_SINIR) { pyCagir("kaynak", argumanlar) }
         if (py is PySonuc.Oturum) return PrimeSonuc.OturumBitti
