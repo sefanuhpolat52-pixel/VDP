@@ -13,9 +13,19 @@ object Cdm {
     @Volatile
     private var hazir = false
 
+    // Son çıkarma hatası; tanılamada gösterilir
+    @Volatile
+    var sonHata: String? = null
+
     fun dosya(context: Context): File = File(context.applicationContext.filesDir, DOSYA)
 
-    fun varMi(context: Context): Boolean = dosya(context).length() > 0
+    // Gerekirse çıkarır, sonucu söyler
+    fun varMi(context: Context): Boolean = try {
+        yol(context).isNotEmpty()
+    } catch (hata: Exception) {
+        sonHata = "${hata.javaClass.simpleName}: ${hata.message}"
+        false
+    }
 
     @Synchronized
     fun yol(context: Context): String {
@@ -26,8 +36,11 @@ object Cdm {
         context.applicationContext.assets.open(VARSAYILAN).use { giris ->
             hedef.outputStream().use { cikis -> giris.copyTo(cikis) }
         }
+        if (hedef.length() <= 0) throw IllegalStateException("Sertifika boş çıktı")
+
         hedef.setReadable(true, true)
         hazir = true
+        sonHata = null
         return hedef.absolutePath
     }
 
