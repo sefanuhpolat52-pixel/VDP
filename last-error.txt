@@ -1,9 +1,9 @@
-e: file:///home/runner/work/VDP/VDP/app/src/main/java/com/vdp/app/data/prime/PrimeRepository.kt:148:62 Cannot infer type for this parameter. Please specify it explicitly.
-e: file:///home/runner/work/VDP/VDP/app/src/main/java/com/vdp/app/data/prime/PrimeRepository.kt:148:66 Cannot infer type for this parameter. Please specify it explicitly.
-e: file:///home/runner/work/VDP/VDP/app/src/main/java/com/vdp/app/data/prime/PrimeRepository.kt:148:71 Unresolved reference 'sezonOku'.
-e: file:///home/runner/work/VDP/VDP/app/src/main/java/com/vdp/app/data/prime/PrimeRepository.kt:149:55 Cannot infer type for this parameter. Please specify it explicitly.
-e: file:///home/runner/work/VDP/VDP/app/src/main/java/com/vdp/app/data/prime/PrimeRepository.kt:149:55 Not enough information to infer type argument for 'T'.
+e: file:///home/runner/work/VDP/VDP/app/src/main/java/com/vdp/app/data/prime/KaynakYakala.kt:87:28 Unresolved reference 'anahtarl'.
+e: file:///home/runner/work/VDP/VDP/app/src/main/java/com/vdp/app/data/prime/KaynakYakala.kt:88:39 Unresolved reference 'anahtarl'.
 ---
+> Task :app:generateReleaseAssets UP-TO-DATE
+
+> Task :app:stripReleaseDebugSymbols
 Unable to strip the following libraries, packaging them as they are: libandroidx.graphics.path.so, libchaquopy_java.so, libcrypto_chaquopy.so, libcrypto_python.so, libpython3.11.so, libsqlite3_chaquopy.so, libsqlite3_python.so, libssl_chaquopy.so, libssl_python.so.
 
 > Task :app:generateReleasePythonMiscAssets
@@ -24,12 +24,9 @@ Unable to strip the following libraries, packaging them as they are: libandroidx
 > Task :app:kspReleaseKotlin
 
 > Task :app:compileReleaseKotlin FAILED
-e: file:///home/runner/work/VDP/VDP/app/src/main/java/com/vdp/app/data/prime/PrimeRepository.kt:148:62 Cannot infer type for this parameter. Please specify it explicitly.
-e: file:///home/runner/work/VDP/VDP/app/src/main/java/com/vdp/app/data/prime/PrimeRepository.kt:148:66 Cannot infer type for this parameter. Please specify it explicitly.
-e: file:///home/runner/work/VDP/VDP/app/src/main/java/com/vdp/app/data/prime/PrimeRepository.kt:148:71 Unresolved reference 'sezonOku'.
-e: file:///home/runner/work/VDP/VDP/app/src/main/java/com/vdp/app/data/prime/PrimeRepository.kt:149:55 Cannot infer type for this parameter. Please specify it explicitly.
-e: file:///home/runner/work/VDP/VDP/app/src/main/java/com/vdp/app/data/prime/PrimeRepository.kt:149:55 Not enough information to infer type argument for 'T'.
-gradle/actions: Writing build results to /home/runner/work/_temp/.gradle-actions/build-results/derle-1798500678033.json
+e: file:///home/runner/work/VDP/VDP/app/src/main/java/com/vdp/app/data/prime/KaynakYakala.kt:87:28 Unresolved reference 'anahtarl'.
+e: file:///home/runner/work/VDP/VDP/app/src/main/java/com/vdp/app/data/prime/KaynakYakala.kt:88:39 Unresolved reference 'anahtarl'.
+gradle/actions: Writing build results to /home/runner/work/_temp/.gradle-actions/build-results/derle-1798743262512.json
 
 FAILURE: Build failed with an exception.
 
@@ -302,5 +299,5 @@ You can use '--warning-mode all' to show the individual deprecation warnings and
 
 For more on this, please refer to https://docs.gradle.org/8.9/userguide/command_line_interface.html#sec:command_line_warnings in the Gradle documentation.
 
-BUILD FAILED in 34s
+BUILD FAILED in 43s
 44 actionable tasks: 30 executed, 14 from cache
