@@ -50,15 +50,21 @@ object KaynakYakala {
   };
 })()"""
 
-    private val MANIFEST = listOf("manifest", "manifesturl", "mpd", "mpdurl", "dashmanifest", "playbackurl")
+    private val MANIFEST =
+        listOf("manifest", "manifesturl", "mpd", "mpdurl", "dashmanifest", "playbackurl")
     private val LISANS = listOf("license", "licenseurl", "widevinelicenseurl", "drmlicenseurl")
+    private val SES_ANAHTAR = listOf("audiotracks", "audiotracklist")
+    private val ALT_ANAHTAR = listOf("subtitleurls", "subtitletracks")
 
-    private fun adres(deger: Any?): String = when (deger) {
-        is String -> if (deger.startsWith("http")) deger else ""
-        is JSONObject -> listOf("url", "manifestUrl", "licenseUrl", "value", "src")
-            .firstNotNullOfOrNull { adres(deger.opt(it)) } ?: ""
-
-        else -> ""
+    private fun adres(deger: Any?): String {
+        if (deger is String) return if (deger.startsWith("http")) deger else ""
+        if (deger is JSONObject) {
+            for (anahtar in listOf("url", "manifestUrl", "licenseUrl", "value", "src")) {
+                val bulunan = adres(deger.opt(anahtar))
+                if (bulunan.isNotEmpty()) return bulunan
+            }
+        }
+        return ""
     }
 
     // Yanıt gövdesinden kaynak alanları toplanır
@@ -81,76 +87,69 @@ object KaynakYakala {
 
         while (yigin.isNotEmpty() && adim < 20000) {
             adim++
-            when (val dugum = yigin.removeLast()) {
-                is JSONObject -> {
-                    val anahtarlar = dugum.keys()
-                    while (anahtarl.hasNext()) {
-                        val anahtar = anahtarl.next()
-                        val kucuk = anahtar.lowercase()
-                        val deger = dugum.opt(anahtar)
+            val dugum = yigin.removeLast()
 
-                        when {
-                            kucuk in MANIFEST -> {
-                                val bulunan = adres(deger)
-                                if (bulunan.isNotEmpty() && (mpd.isEmpty() || (bulunan.contains(".mpd") && !mpd.contains(".mpd")))) {
-                                    mpd = bulunan
-                                }
-                            }
+            if (dugum is JSONObject) {
+                val anahtarlar = dugum.keys()
+                while (anahtarlar.hasNext()) {
+                    val anahtar = anahtarlar.next()
+                    val kucuk = anahtar.lowercase()
+                    val deger = dugum.opt(anahtar)
 
-                            kucuk in LISANS -> {
-                                val bulunan = adres(deger)
-                                if (bulunan.isNotEmpty() && lisans.isEmpty()) lisans = bulunan
-                            }
-
-                            kucuk.contains("pssh") && deger is String && deger.isNotBlank() && pssh.isEmpty() -> {
-                                pssh = deger
-                            }
-
-                            kucuk in listOf("audiotracks", "audiotracklist") && deger is JSONArray -> {
-                                for (sira in 0 until deger.length()) {
-                                    val ses = deger.optJSONObject(sira) ?: continue
-                                    sesler.add(
-                                        PrimeSes(
-                                            id = ses.optString("audioTrackId"),
-                                            dil = ses.optString("languageCode"),
-                                            ad = ses.optString("displayName")
-                                        )
-                                    )
-                                }
-                            }
-
-                            kucuk in listOf("subtitleurls", "subtitletracks") && deger is JSONArray -> {
-                                for (sira in 0 until deger.length()) {
-                                    val alt = deger.optJSONObject(sira) ?: continue
-                                    var url = ""
-                                    val icler = alt.optJSONArray("timedTextUrls")
-                                    if (icler != null) {
-                                        for (i in 0 until icler.length()) {
-                                            url = adres(icler.opt(i))
-                                            if (url.isNotEmpty()) break
-                                        }
-                                    }
-                                    if (url.isEmpty()) url = adres(alt)
-                                    altyazilar.add(
-                                        PrimeAltyazi(
-                                            dil = alt.optString("languageCode"),
-                                            ad = alt.optString("displayName"),
-                                            url = url
-                                        )
-                                    )
-                                }
+                    if (kucuk in MANIFEST) {
+                        val bulunan = adres(deger)
+                        if (bulunan.isNotEmpty()) {
+                            if (mpd.isEmpty() || (bulunan.contains(".mpd") && !mpd.contains(".mpd"))) {
+                                mpd = bulunan
                             }
                         }
-
-                        if (deger is JSONObject || deger is JSONArray) yigin.addLast(deger)
+                    } else if (kucuk in LISANS) {
+                        val bulunan = adres(deger)
+                        if (bulunan.isNotEmpty() && lisans.isEmpty()) lisans = bulunan
+                    } else if (kucuk.contains("pssh") && deger is String && deger.isNotBlank()) {
+                        if (pssh.isEmpty()) pssh = deger
+                    } else if (kucuk in SES_ANAHTAR && deger is JSONArray) {
+                        for (sira in 0 until deger.length()) {
+                            val ses = deger.optJSONObject(sira) ?: continue
+                            sesler.add(
+                                PrimeSes(
+                                    id = ses.optString("audioTrackId"),
+                                    dil = ses.optString("languageCode"),
+                                    ad = ses.optString("displayName")
+                                )
+                            )
+                        }
+                    } else if (kucuk in ALT_ANAHTAR && deger is JSONArray) {
+                        for (sira in 0 until deger.length()) {
+                            val alt = deger.optJSONObject(sira) ?: continue
+                            var url = ""
+                            val icler = alt.optJSONArray("timedTextUrls")
+                            if (icler != null) {
+                                for (i in 0 until icler.length()) {
+                                    url = adres(icler.opt(i))
+                                    if (url.isNotEmpty()) break
+                                }
+                            }
+                            if (url.isEmpty()) url = adres(alt)
+                            altyazilar.add(
+                                PrimeAltyazi(
+                                    dil = alt.optString("languageCode"),
+                                    ad = alt.optString("displayName"),
+                                    url = url
+                                )
+                            )
+                        }
                     }
+
+                    if (deger is JSONObject || deger is JSONArray) yigin.addLast(deger)
                 }
+                continue
+            }
 
-                is JSONArray -> {
-                    for (sira in 0 until dugum.length()) {
-                        val ic = dugum.opt(sira)
-                        if (ic is JSONObject || ic is JSONArray) yigin.addLast(ic)
-                    }
+            if (dugum is JSONArray) {
+                for (sira in 0 until dugum.length()) {
+                    val ic = dugum.opt(sira)
+                    if (ic is JSONObject || ic is JSONArray) yigin.addLast(ic)
                 }
             }
         }
@@ -166,11 +165,12 @@ object KaynakYakala {
             val sonuc = CompletableDeferred<PrimeSonuc<PrimeKaynak>>()
             val uygulama = context.applicationContext
 
-            val web = WebView(uygulama).apply {
-                settings.javaScriptEnabled = true
-                settings.domStorageEnabled = true
-                settings.mediaPlaybackRequiresUserGesture = false
-                settings.userAgentString = PrimeSession.MASAUSTU_UA
+            val web = WebView(uygulama)
+            try {
+                web.settings.javaScriptEnabled = true
+                web.settings.domStorageEnabled = true
+                web.settings.mediaPlaybackRequiresUserGesture = false
+                web.settings.userAgentString = PrimeSession.MASAUSTU_UA
 
                 val cerez = PrimeSession.cerez(uygulama)
                 if (!cerez.isNullOrBlank()) {
@@ -178,12 +178,14 @@ object KaynakYakala {
                     yonetici.setAcceptCookie(true)
                     for (parca in cerez.split(";")) {
                         val temiz = parca.trim()
-                        if (temiz.contains("=")) yonetici.setCookie("https://www.primevideo.com", temiz)
+                        if (temiz.contains("=")) {
+                            yonetici.setCookie("https://www.primevideo.com", temiz)
+                        }
                     }
                     yonetici.flush()
                 }
 
-                addJavascriptInterface(object {
+                web.addJavascriptInterface(object {
                     @JavascriptInterface
                     fun yakala(url: String, govde: String) {
                         if (sonuc.isCompleted) return
@@ -193,8 +195,12 @@ object KaynakYakala {
                     }
                 }, "AndroidKopru")
 
-                webViewClient = object : WebViewClient() {
-                    override fun onPageStarted(gorsel: WebView, url: String?, favicon: android.graphics.Bitmap?) {
+                web.webViewClient = object : WebViewClient() {
+                    override fun onPageStarted(
+                        gorsel: WebView,
+                        url: String?,
+                        favicon: android.graphics.Bitmap?
+                    ) {
                         gorsel.evaluateJavascript(BETIK, null)
                     }
 
@@ -203,13 +209,12 @@ object KaynakYakala {
                     }
                 }
 
-                loadUrl("https://www.primevideo.com/detail/$kimlik")
-            }
+                web.loadUrl("https://www.primevideo.com/detail/$kimlik")
 
-            try {
-                val cevap = withTimeoutOrNull(35_000) { sonuc.await() }
+                withTimeoutOrNull(35_000) { sonuc.await() }
                     ?: PrimeSonuc.Hata("Yakalama zaman aşımı")
-                cevap
+            } catch (hata: Exception) {
+                PrimeSonuc.Hata("Yakalama hatası: ${hata.message}")
             } finally {
                 try {
                     web.stopLoading()
