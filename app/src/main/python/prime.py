@@ -164,6 +164,7 @@ def katalog_yolu(argumanlar, yollar, params):
             return kod, ""
 
     _CALISAN = None
+    _CIHAZ_KIMLIK = ""
     return 404, " | ".join(denemeler)
 
 
