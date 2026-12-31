@@ -708,7 +708,9 @@ def _kaynak(yazici, argumanlar):
             sonuc = cozum
             break
 
-        denemeler.append("%s=%s" % (cihaz, _hata_metni(veri) or "manifest yok"))
+        denemeler.append(
+            "%s=%s" % (cihaz, _hata_metni(veri) or ("govde: " + govde[:300]))
+        )
 
     if sonuc is None:
         ayrinti = "; ".join(denemeler) or "yanit bos"
