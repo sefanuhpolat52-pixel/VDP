@@ -123,7 +123,6 @@ object PrimeRepository {
     }
 
     // Detay: Python, sonra kazıma, o da olmazsa boş kabuk
-    // Boş kabukta bile Oynat ve İndir çalışır
     suspend fun detay(
         context: Context,
         kimlik: String,
@@ -142,7 +141,7 @@ object PrimeRepository {
         if (py is PySonuc.Veri) {
             val veri = py.json
             val baslik = veri?.optJSONObject("baslik")?.baslikOku()
-            if (baslik != null) {
+            if (veri != null && baslik != null) {
                 val bolumler = veri.optJSONArray("bolumler").oku { it.bolumOku() }
                 val sezonlar = veri.optJSONArray("sezonlar").oku { it.sezonOku() }
                 if (bolumler.isNotEmpty() || sezonlar.isNotEmpty()) {
@@ -172,7 +171,6 @@ object PrimeRepository {
             }
         }
 
-        // Son çare: boş kabuk; ad bilinmiyorsa kimlik yazılır
         return PrimeSonuc.Basarili(
             PrimeDetay(
                 baslik = PrimeBaslik(kimlik, ad.ifBlank { kimlik }, kapak, "", ""),
@@ -199,22 +197,23 @@ object PrimeRepository {
         val cerez = PrimeSession.cerez(context) ?: return PrimeSonuc.OturumBitti
         PythonBridge.baslat(context)
 
-        val argumanlar = buildMap {
-            put("kimlik", kimlik)
-            put("cerez", cerez)
-            put("ua" to PrimeSession.MASAUSTU_UA)
-            if (tur.isNotBlank()) put("tur", tur)
-            if (ses.isNotBlank()) put("ses", ses)
-        }
+        val argumanlar = mutableMapOf(
+            "kimlik" to kimlik,
+            "cerez" to cerez,
+            "ua" to PrimeSession.MASAUSTU_UA
+        )
+        if (tur.isNotBlank()) argumanlar["tur"] = tur
+        if (ses.isNotBlank()) argumanlar["ses"] = ses
 
         val py = withTimeoutOrNull(PY_SINIR) { pyCagir("kaynak", argumanlar) }
         if (py is PySonuc.Oturum) return PrimeSonuc.OturumBitti
 
         var pyHata = "Python yanıt vermedi"
+
         if (py is PySonuc.Veri) {
             val veri = py.json
             val mpd = veri?.optString("mpd") ?: ""
-            if (mpd.isNotBlank()) {
+            if (veri != null && mpd.isNotBlank()) {
                 val cozulen = PrimeKaynak(
                     mpd = mpd,
                     lisans = veri.optString("lisans"),
@@ -231,14 +230,15 @@ object PrimeRepository {
         }
 
         // Python tutmadı; sayfanın kendi isteği yakalanır
-        when (val yakalanan = KaynakYakala.al(context, kimlik)) {
+        val yakalanan = KaynakYakala.al(context, kimlik)
+        return when (yakalanan) {
             is PrimeSonuc.Basarili -> {
                 kaynakYaz(anahtar, yakalanan.veri)
-                return yakalanan
+                yakalanan
             }
 
-            PrimeSonuc.OturumBitti -> return PrimeSonuc.OturumBitti
-            is PrimeSonuc.Hata -> return PrimeSonuc.Hata("$pyHata · yakalama: ${yakalanan.mesaj}")
+            PrimeSonuc.OturumBitti -> PrimeSonuc.OturumBitti
+            is PrimeSonuc.Hata -> PrimeSonuc.Hata("$pyHata · yakalama: ${yakalanan.mesaj}")
         }
     }
 
