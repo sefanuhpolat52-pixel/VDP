@@ -1,7 +1,7 @@
 # İndirme menüsü için kalite, ses ve altyazı seçenekleri
-# MPD okunur, yaklaşık boyutlar bant genişliğinden hesaplanır
+# MPD okunur, boyutlar bant genişliğinden hesaplanır
+# Altyazılar PRS yanıtından gelir, MPD'de text kanalı olsa da okunur
 import json
-import math
 import re
 import xml.etree.ElementTree as ET
 
@@ -46,23 +46,32 @@ def _sure(deger):
     )
 
 
+def _toplam_sure(kok):
+    # Süre önce kök öznitelikte, sonra Period'da aranır
+    for anahtar in ("mediaPresentationDuration", "maxSegmentDuration"):
+        deger = _ozellik(kok, anahtar, "")
+        if deger:
+            return _sure(deger)
+    for donem in _bul(kok, "Period"):
+        deger = _ozellik(donem, "duration", "")
+        if deger:
+            return _sure(deger)
+    return 0.0
+
+
 def _boyut(bant, sure):
     if bant <= 0 or sure <= 0:
         return 0
     return int(bant / 8 * sure)
 
 
-def _coz(metin):
+def _coz(metin, dis_altyazilar):
     kok = ET.fromstring(metin)
-
-    sure = 0.0
-    for donem in _bul(kok, "Period"):
-        sure = _sure(_ozellik(donem, "duration", ""))
-        break
+    sure = _toplam_sure(kok)
 
     videolar = {}
     sesler = []
-    altyazilar = []
+    altyazilar = list(dis_altyazilar)
 
     for adaptasyon in _bul(kok, "AdaptationSet"):
         tur = _ozellik(adaptasyon, "contentType", "")
@@ -106,6 +115,22 @@ def _coz(metin):
     }
 
 
+def _dis_altyazilar(argumanlar):
+    # PRS'ten gelen altyazı listesi
+    try:
+        veri = json.loads(argumanlar.get("altyazi_listesi") or "[]")
+    except Exception:
+        return []
+    sonuc = []
+    for oge in veri:
+        if not isinstance(oge, dict):
+            continue
+        dil = str(oge.get("dil") or "")
+        if dil:
+            sonuc.append({"dil": dil, "ad": str(oge.get("ad") or dil)})
+    return sonuc
+
+
 def _kaliteler(yazici, argumanlar):
     adres = argumanlar.get("mpd") or ""
     if not adres:
@@ -115,6 +140,8 @@ def _kaliteler(yazici, argumanlar):
     basliklar = {
         "User-Agent": argumanlar.get("ua") or "Mozilla/5.0",
         "Cookie": argumanlar.get("cerez") or "",
+        "Origin": "https://www.primevideo.com",
+        "Referer": "https://www.primevideo.com/",
     }
 
     try:
@@ -128,7 +155,7 @@ def _kaliteler(yazici, argumanlar):
         return
 
     try:
-        veri = _coz(yanit.text)
+        veri = _coz(yanit.text, _dis_altyazilar(argumanlar))
     except Exception as hata:
         olay(yazici, "hata", mesaj="Manifest okunamadı: %s" % hata)
         return
