@@ -47,11 +47,11 @@ DETAY_YOLLAR = [
 MANIFEST_ANAHTARLARI = (
     "manifest", "manifesturl", "mpd", "mpdurl",
     "dashmanifest", "dashmanifesturl", "playbackurl",
+    "playbackurls", "manifesturls", "dashmanifesturls", "urlset", "urls",
 )
-LISANS_ANAHTARLARI = ("license", "licenseurl", "widevinelicenseurl", "drmlicenseurl")
-
-_CALISAN = None
-_CIHAZ_KIMLIK = ""
+LISANS_ANAHTARLARI = (
+    "license", "licenseurl", "licenseurls", "widevinelicenseurl", "drmlicenseurl",
+)
 
 
 def olay(yazici, tur, **alanlar):
@@ -552,29 +552,25 @@ def _detay(yazici, argumanlar):
 
 
 def _adres(deger):
+    # Deger duz metin, nesne ya da liste olabilir; ilk gecerli adres alinir
     if isinstance(deger, str):
         return deger if deger.startswith("http") else ""
+    if isinstance(deger, list):
+        for oge in deger:
+            bulunan = _adres(oge)
+            if bulunan:
+                return bulunan
+        return ""
     if isinstance(deger, dict):
         for anahtar in ("url", "manifestUrl", "licenseUrl", "value", "src"):
-            ic = deger.get(anahtar)
-            if isinstance(ic, str) and ic.startswith("http"):
-                return ic
+            bulunan = _adres(deger.get(anahtar))
+            if bulunan:
+                return bulunan
+        for anahtar in ("urlSet", "urls", "playbackUrls", "licenseUrls", "urlSets"):
+            bulunan = _adres(deger.get(anahtar))
+            if bulunan:
+                return bulunan
     return ""
-
-
-def _hata_metni(veri):
-    hatalar = veri.get("errors") if isinstance(veri, dict) else None
-    if not isinstance(hatalar, list) or not hatalar:
-        return ""
-    parcalar = []
-    for hata in hatalar[:3]:
-        if isinstance(hata, dict):
-            metin = hata.get("message") or hata.get("code") or ""
-            if metin:
-                parcalar.append(str(metin))
-        elif isinstance(hata, str):
-            parcalar.append(hata)
-    return " | ".join(parcalar)
 
 
 def _kaynak_coz(veri):
