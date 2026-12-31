@@ -319,21 +319,29 @@ object Tani {
         val cdmVar = Cdm.varMi(context)
         val ffmpegVar = Ffmpeg.varMi(context)
 
+        val paketliCdm = try {
+            context.assets.list("cdm")?.toList() ?: emptyList()
+        } catch (_: Exception) {
+            emptyList()
+        }
+        val paketliBin = try {
+            context.assets.list("bin")?.toList() ?: emptyList()
+        } catch (_: Exception) {
+            emptyList()
+        }
+
+        val ayrinti = "assets/cdm=${paketliCdm.joinToString(",").ifBlank { "yok" }} · " +
+            "assets/bin=${paketliBin.joinToString(",").ifBlank { "yok" }} · " +
+            "cdm hata=${Cdm.sonHata ?: "-"} · ffmpeg hata=${Ffmpeg.sonHata ?: "-"}"
+
         return when {
-            !cdmVar && !ffmpegVar -> TaniSonuc(
-                TaniDurum.Kaldi,
-                "Ne cihaz sertifikası ne ffmpeg var",
-                "assets/cdm/device.wvd ve assets/bin/ffmpeg gerekli"
-            )
-
-            !cdmVar -> TaniSonuc(TaniDurum.Kaldi, "Cihaz sertifikası yok", "assets/cdm/device.wvd gerekli")
-            !ffmpegVar -> TaniSonuc(TaniDurum.Kaldi, "ffmpeg yok", "assets/bin/ffmpeg gerekli")
-
-            else -> TaniSonuc(
+            cdmVar && ffmpegVar -> TaniSonuc(
                 TaniDurum.Gecti,
                 "Araçlar hazır",
                 "ffmpeg ${Ffmpeg.dosya(context).length()} bayt, cdm ${Cdm.dosya(context).length()} bayt"
             )
+
+            else -> TaniSonuc(TaniDurum.Kaldi, "Araçlar hazırlanamadı", ayrinti)
         }
     }
 
