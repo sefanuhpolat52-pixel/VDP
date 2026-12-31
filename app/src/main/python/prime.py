@@ -1,5 +1,4 @@
 # Prime Video katalog betiği
-# Kotlin tarafı "gorev" alanıyla hangi işin yapılacağını söyler.
 import base64
 import json
 import random
@@ -15,7 +14,6 @@ MASAUSTU_UA = (
 
 WEB = "https://www.primevideo.com"
 
-# Katalog once web konaginda denenir; tutmazsa bolge konaklari
 KONAKLAR = [
     WEB,
     "https://atv-ps.primevideo.com",
@@ -44,7 +42,6 @@ DETAY_YOLLAR = [
     "/cdp/catalog/GetDetail",
 ]
 
-# Manifest ve lisans adreslerinin yanitta gecebilecegi anahtarlar
 MANIFEST_ANAHTARLARI = (
     "manifest", "manifesturl", "mpd", "mpdurl",
     "dashmanifest", "dashmanifesturl", "playbackurl",
@@ -54,7 +51,6 @@ LISANS_ANAHTARLARI = (
     "license", "licenseurl", "licenseurls", "widevinelicenseurl", "drmlicenseurl",
 )
 
-# Calisan konak, yol ve cihaz; oturum boyunca hatirlanir
 _CALISAN = None
 _CIHAZ_KIMLIK = ""
 
@@ -65,7 +61,6 @@ def olay(yazici, tur, **alanlar):
 
 
 def _cerez_haritasi(argumanlar):
-    # Cerez metni anahtar/deger haritasina cevrilir
     sonuc = {}
     for parca in (argumanlar.get("cerez") or "").split(";"):
         parca = parca.strip()
@@ -93,8 +88,8 @@ def giris_var(argumanlar):
 
 
 def basliklar(argumanlar, konak=WEB):
-    # Prime istekleri masaustu tarayici gibi gorunmeli
-    return {
+    harita = _cerez_haritasi(argumanlar)
+    sonuc = {
         "User-Agent": argumanlar.get("ua") or MASAUSTU_UA,
         "Cookie": argumanlar.get("cerez") or "",
         "Accept": "application/json, text/plain, */*",
@@ -105,6 +100,11 @@ def basliklar(argumanlar, konak=WEB):
         "Sec-Fetch-Mode": "cors",
         "Sec-Fetch-Site": "same-origin",
     }
+    if harita.get("session-id"):
+        sonuc["x-amzn-sessionid"] = harita["session-id"]
+    if harita.get("device-id"):
+        sonuc["x-amzn-device-id"] = harita["device-id"]
+    return sonuc
 
 
 def istek(adres, argumanlar, params=None, post=False):
@@ -126,7 +126,6 @@ def istek(adres, argumanlar, params=None, post=False):
 
 
 def parametreler(cihaz, ek, argumanlar):
-    # Calisan istegin ortak parametreleri
     ortak = {
         "deviceTypeID": cihaz,
         "deviceID": cihaz_kimlik(argumanlar),
@@ -141,7 +140,6 @@ def parametreler(cihaz, ek, argumanlar):
 
 
 def katalog_yolu(argumanlar, yollar, params):
-    # Once bilinen calisan ikili, sonra sirayla adaylar denenir
     global _CALISAN
 
     if _CALISAN:
@@ -554,7 +552,6 @@ def _detay(yazici, argumanlar):
 
 
 def _adres(deger):
-    # Deger duz metin, nesne ya da liste olabilir; ilk gecerli adres alinir
     if isinstance(deger, str):
         return deger if deger.startswith("http") else ""
     if isinstance(deger, list):
@@ -576,7 +573,6 @@ def _adres(deger):
 
 
 def _hata_metni(veri):
-    # Yanit 200 gelse de icinde hata listesi olabilir; sebep kaybolmasin
     hatalar = veri.get("errors") if isinstance(veri, dict) else None
     if not isinstance(hatalar, list) or not hatalar:
         return ""
@@ -591,8 +587,18 @@ def _hata_metni(veri):
     return " | ".join(parcalar)
 
 
+def _gti_bul(argumanlar, kimlik):
+    # Oynatma ucu GTI ister; detay sayfasinin icinden cikarilir
+    if kimlik.startswith("amzn1.dv"):
+        return kimlik
+    kod, html = istek(WEB + "/detail/" + quote(kimlik), argumanlar)
+    if kod != 200 or not html:
+        return ""
+    eslesme = re.search(r"amzn1\.dv\.gti\.[0-9a-fA-F\-]{36}", html)
+    return eslesme.group(0) if eslesme else ""
+
+
 def _kaynak_coz(veri):
-    # Derinligi bilinmeyen yanitta manifest, lisans, pssh, ses ve altyazi toplanir
     sonuc = {
         "mpd": "", "pssh": "", "lisans": "", "kidler": "",
         "sesler": [], "altyazilar": [],
@@ -658,7 +664,6 @@ def _kaynak_coz(veri):
 
 
 def _kaynak(yazici, argumanlar):
-    # Oynatma ve indirme icin MPD, lisans adresi, PSSH, KID, ses ve altyazi
     kimlik = argumanlar.get("kimlik") or ""
     if not kimlik:
         olay(yazici, "hata", mesaj="Kimlik boş")
@@ -671,9 +676,14 @@ def _kaynak(yazici, argumanlar):
     tur = (argumanlar.get("tur") or "").strip().lower()
     malzeme = "Episode" if tur in ("episode", "bolum", "bölüm") else "Feature"
 
-    # Calisan istek ornegiyle ayni parametre seti
+    # Oynatma ucu GTI bekler
+    asin = _gti_bul(argumanlar, kimlik)
+    if not asin:
+        olay(yazici, "hata", mesaj="GTI bulunamadı (kimlik: %s)" % kimlik)
+        return
+
     temel = {
-        "asin": kimlik,
+        "asin": asin,
         "consumptionType": "Streaming",
         "resourceUsage": "ImmediateConsumption",
         "deviceStreamingTechnologyOverride": "DASH",
@@ -731,10 +741,9 @@ def _kaynak(yazici, argumanlar):
 
     if sonuc is None:
         ayrinti = "; ".join(denemeler) or "yanit bos"
-        olay(yazici, "hata", mesaj="MPD adresi yanıtta yok (%s)" % ayrinti)
+        olay(yazici, "hata", mesaj="MPD adresi yanıtta yok (asin=%s; %s)" % (asin, ayrinti))
         return
 
-    # PSSH ve KID yanitta yoksa manifestin icinden okunur
     mpd_metni = ""
     if not sonuc["pssh"] or not sonuc["lisans"] or not sonuc["kidler"]:
         kod2, mpd_metni = istek(sonuc["mpd"], argumanlar)
@@ -762,7 +771,6 @@ def _kaynak(yazici, argumanlar):
 
 
 def _lisans(yazici, argumanlar):
-    # pywidevine ile meydan okuma üretir, lisans sunucusuna gönderir, anahtarları döndürür
     pssh = argumanlar.get("pssh") or ""
     adres = argumanlar.get("lisans") or ""
     cdm_yolu = argumanlar.get("cdm") or ""
@@ -855,7 +863,6 @@ def _calistir(yazici, bayrak, argumanlar_json):
 
 
 def run(yazici, bayrak, argumanlar_json):
-    """Kotlin tarafından çağrılan giriş noktası."""
     try:
         _calistir(yazici, bayrak, argumanlar_json)
     except Exception as hata:
