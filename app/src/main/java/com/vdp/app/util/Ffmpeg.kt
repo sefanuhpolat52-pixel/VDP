@@ -4,7 +4,6 @@ import android.content.Context
 import java.io.File
 
 // Statik ffmpeg ikilisi assets'ten çıkarılır, çalıştırılabilir yapılır ve koşturulur
-// Çözme ve mkv muxing buradan geçer
 object Ffmpeg {
 
     private const val VARSAYILAN = "bin/ffmpeg"
@@ -13,9 +12,19 @@ object Ffmpeg {
     @Volatile
     private var hazir = false
 
+    // Son çıkarma hatası; tanılamada gösterilir
+    @Volatile
+    var sonHata: String? = null
+
     fun dosya(context: Context): File = File(context.applicationContext.filesDir, DOSYA)
 
-    fun varMi(context: Context): Boolean = dosya(context).length() > 0
+    // Gerekirse çıkarır, sonucu söyler
+    fun varMi(context: Context): Boolean = try {
+        yol(context).isNotEmpty()
+    } catch (hata: Exception) {
+        sonHata = "${hata.javaClass.simpleName}: ${hata.message}"
+        false
+    }
 
     @Synchronized
     fun yol(context: Context): String {
@@ -26,12 +35,14 @@ object Ffmpeg {
         context.applicationContext.assets.open(VARSAYILAN).use { giris ->
             hedef.outputStream().use { cikis -> giris.copyTo(cikis) }
         }
+        if (hedef.length() <= 0) throw IllegalStateException("ffmpeg boş çıktı")
+
         hedef.setExecutable(true, true)
         hazir = true
+        sonHata = null
         return hedef.absolutePath
     }
 
-    // Komutu çalıştırır; çıkış kodunu ve kısa çıktıyı döndürür
     fun calistir(context: Context, argumanlar: List<String>): Pair<Int, String> {
         return try {
             val komut = mutableListOf(yol(context))
@@ -48,7 +59,7 @@ object Ffmpeg {
         }
     }
 
-    // Segment listesini tek dosyaya çözüp birleştirir
+    // Segment listesini tek dosyaya çözer
     fun birlestir(
         context: Context,
         listeDosyasi: File,
@@ -95,7 +106,9 @@ object Ffmpeg {
 
         sesler.forEachIndexed { sira, ses ->
             argumanlar.addAll(listOf("-metadata:s:a:$sira", "language=${ses.second}"))
-            argumanlar.addAll(listOf("-disposition:a:$sira", if (ses.second == varsayilanSesDili) "default" else "0"))
+            argumanlar.addAll(
+                listOf("-disposition:a:$sira", if (ses.second == varsayilanSesDili) "default" else "0")
+            )
         }
         altyazilar.forEachIndexed { sira, alt ->
             argumanlar.addAll(listOf("-metadata:s:s:$sira", "language=${alt.second}"))
