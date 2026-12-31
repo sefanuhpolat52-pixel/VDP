@@ -6,6 +6,8 @@ import android.view.View
 import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
 import android.webkit.WebChromeClient
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import kotlinx.coroutines.CompletableDeferred
@@ -17,9 +19,11 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
 import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
 
 // Sayfanın kendi oynatıcısı MPD ve lisans adresini üretir
-// Görünmez WebView sayfayı açar, oynatmayı zorlar, gelen yanıtı okur
+// Ağ katmanı dinlenir; yakalanan adres çerezle yeniden çekilip okunur
 object KaynakYakala {
 
     private const val BETIK = """(function(){
@@ -91,11 +95,12 @@ object KaynakYakala {
     private val ALT_ANAHTAR = listOf("subtitleurls", "subtitletracks")
 
     private val gorulen = ArrayDeque<String>()
+    private val islenen = mutableSetOf<String>()
 
     private fun kaydet(metin: String) {
         synchronized(gorulen) {
-            gorulen.addLast(metin.take(120))
-            while (gorulen.size > 12) gorulen.removeFirst()
+            gorulen.addLast(metin.take(140))
+            while (gorulen.size > 14) gorulen.removeFirst()
         }
     }
 
@@ -200,19 +205,63 @@ object KaynakYakala {
         return PrimeKaynak(mpd, lisans, pssh, sesler, altyazilar)
     }
 
+    // Yakalanan adresi çerezle kendimiz çekeriz
+    private fun cek(adres: String, cerez: String): String {
+        return try {
+            val baglanti = (URL(adres).openConnection() as HttpURLConnection).apply {
+                connectTimeout = 12000
+                readTimeout = 15000
+                setRequestProperty("User-Agent", PrimeSession.MASAUSTU_UA)
+                setRequestProperty("Cookie", cerez)
+                setRequestProperty("Accept", "application/json, text/plain, */*")
+                setRequestProperty("Accept-Language", "tr-TR,tr;q=0.9,en;q=0.8")
+                setRequestProperty("Origin", "https://www.primevideo.com")
+                setRequestProperty("Referer", "https://www.primevideo.com/")
+            }
+            baglanti.connect()
+            if (baglanti.responseCode != 200) {
+                kaydet("cekim=${baglanti.responseCode}")
+                return ""
+            }
+            baglanti.inputStream.bufferedReader().use { it.readText() }
+        } catch (hata: Exception) {
+            kaydet("cekim hatasi: ${hata.javaClass.simpleName}")
+            ""
+        }
+    }
+
     @SuppressLint("SetJavaScriptEnabled")
     suspend fun al(context: Context, kimlik: String): PrimeSonuc<PrimeKaynak> =
         withContext(Dispatchers.Main) {
             synchronized(gorulen) { gorulen.clear() }
+            synchronized(islenen) { islenen.clear() }
 
             val sonuc = CompletableDeferred<PrimeSonuc<PrimeKaynak>>()
             val uygulama = context.applicationContext
+            val cerez = PrimeSession.cerez(uygulama) ?: ""
             var tiklama = "denenmedi"
             var ilerleme = 0
             var sayfa = ""
+            var istekSayisi = 0
 
             val web = WebView(uygulama)
             val zamanlayici = CoroutineScope(Dispatchers.Main)
+
+            fun isle(adres: String) {
+                if (adres.isBlank()) return
+                synchronized(islenen) {
+                    if (!islenen.add(adres)) return
+                }
+                kaydet("ag: $adres")
+                if (sonuc.isCompleted) return
+                Thread {
+                    val govde = cek(adres, cerez)
+                    if (govde.isBlank()) return@Thread
+                    val kaynak = coz(govde) ?: return@Thread
+                    if (kaynak.mpd.isBlank()) return@Thread
+                    sonuc.complete(PrimeSonuc.Basarili(kaynak))
+                }.start()
+            }
 
             try {
                 web.settings.javaScriptEnabled = true
@@ -221,15 +270,13 @@ object KaynakYakala {
                 web.settings.mediaPlaybackRequiresUserGesture = false
                 web.settings.userAgentString = PrimeSession.MASAUSTU_UA
 
-                // Ekrana bağlı olmadığı için ölçü elle verilir
                 web.measure(
                     View.MeasureSpec.makeMeasureSpec(1080, View.MeasureSpec.EXACTLY),
                     View.MeasureSpec.makeMeasureSpec(1920, View.MeasureSpec.EXACTLY)
                 )
                 web.layout(0, 0, 1080, 1920)
 
-                val cerez = PrimeSession.cerez(uygulama)
-                if (!cerez.isNullOrBlank()) {
+                if (cerez.isNotBlank()) {
                     val yonetici = CookieManager.getInstance()
                     yonetici.setAcceptCookie(true)
                     for (parca in cerez.split(";")) {
@@ -244,13 +291,13 @@ object KaynakYakala {
                 web.addJavascriptInterface(object {
                     @JavascriptInterface
                     fun yakala(url: String, govde: String, tur: String) {
-                        kaydet("$tur: $url")
-                        if (tur != "yanit" || govde.isBlank()) return
-                        if (sonuc.isCompleted) return
-
-                        val kaynak = coz(govde) ?: return
-                        if (kaynak.mpd.isBlank()) return
-                        sonuc.complete(PrimeSonuc.Basarili(kaynak))
+                        if (tur == "yanit" && govde.isNotBlank()) {
+                            if (sonuc.isCompleted) return
+                            val kaynak = coz(govde) ?: return
+                            if (kaynak.mpd.isNotBlank()) {
+                                sonuc.complete(PrimeSonuc.Basarili(kaynak))
+                            }
+                        }
                     }
                 }, "AndroidKopru")
 
@@ -261,6 +308,24 @@ object KaynakYakala {
                 }
 
                 web.webViewClient = object : WebViewClient() {
+
+                    // Ağ katmanı: oynatma ve lisans adresleri buradan yakalanır
+                    override fun shouldInterceptRequest(
+                        gorsel: WebView,
+                        istek: WebResourceRequest
+                    ): WebResourceResponse? {
+                        val adres = istek.url.toString()
+                        val kucuk = adres.lowercase()
+                        istekSayisi++
+                        if (kucuk.contains("getplaybackresources") ||
+                            kucuk.contains("getvodplaybackresources") ||
+                            kucuk.contains("playbackresources")
+                        ) {
+                            isle(adres)
+                        }
+                        return null
+                    }
+
                     override fun onPageStarted(
                         gorsel: WebView,
                         url: String?,
@@ -276,7 +341,6 @@ object KaynakYakala {
                     }
                 }
 
-                // Kanca ve tıklama, sayfa bitmese de düzenli denenir
                 zamanlayici.launch {
                     repeat(26) {
                         delay(1500)
@@ -294,7 +358,8 @@ object KaynakYakala {
                     val liste = synchronized(gorulen) { gorulen.joinToString(" | ") }
                     PrimeSonuc.Hata(
                         "yakalanan istek yok (tiklama=$tiklama, ilerleme=$ilerleme, " +
-                            "sayfa=$sayfa, gorulen=${if (liste.isBlank()) "yok" else liste})"
+                            "istek=$istekSayisi, sayfa=$sayfa, " +
+                            "gorulen=${if (liste.isBlank()) "yok" else liste})"
                     )
                 }
             } catch (hata: Exception) {
