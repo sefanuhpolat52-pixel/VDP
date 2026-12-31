@@ -72,13 +72,12 @@ def _cerez_haritasi(argumanlar):
 
 
 def cihaz_kimlik(argumanlar):
-    # Cerezde kayitli device-id varsa o kullanilir; yoksa sabit rastgele uretilir
+    # Sadece gercek device-id kullanilir; session-id cihaz kimligi degildir
     global _CIHAZ_KIMLIK
     harita = _cerez_haritasi(argumanlar)
-    for anahtar in ("device-id", "deviceId", "session-id"):
-        deger = harita.get(anahtar) or ""
-        if len(deger) >= 10:
-            return deger
+    deger = harita.get("device-id") or harita.get("deviceId") or ""
+    if len(deger) >= 20:
+        return deger
     if not _CIHAZ_KIMLIK:
         _CIHAZ_KIMLIK = "".join(random.choice("0123456789abcdef") for _ in range(40))
     return _CIHAZ_KIMLIK
@@ -127,15 +126,12 @@ def parametreler(cihaz, ek, argumanlar):
         "deviceID": cihaz_kimlik(argumanlar),
         "marketplaceID": PAZAR,
         "format": "json",
-        "version": "1",
         "gascEnabled": "true",
         "operatingSystemName": "Linux",
-        "operatingSystemVersion": "1",
         "firmware": "1",
     }
     ortak.update(ek or {})
     return ortak
-
 
 def katalog_yolu(argumanlar, yollar, params):
     # Once bilinen calisan ikili, sonra sirayla adaylar denenir
@@ -668,21 +664,13 @@ def _kaynak(yazici, argumanlar):
     temel = {
         "asin": kimlik,
         "consumptionType": "Streaming",
-        "resourceUsage": "ImmediateConsumption",
+        "desiredResources": "PlaybackUrls,SubtitleUrls",
         "deviceStreamingTechnologyOverride": "DASH",
         "deviceProtocolOverride": "Https",
         "deviceDrmOverride": "CENC",
-        "deviceBitrateAdaptationsOverride": "CVBR,CBR",
-        "deviceVideoMaterialType": malzeme,
+        "resourceUsage": "ImmediateConsumption",
         "videoMaterialType": malzeme,
-        "supportedDRMKeyScheme": "DUAL_KEY",
-        "subtitleFormat": "TTMLv2",
         "audioTrackId": ses,
-        "languageFeature": "MLFv2",
-        "desiredResources": (
-            "PlaybackUrls,SubtitleUrls,ForcedNarratives,"
-            "TransitionTimecodes,WebDynamicMetadata"
-        ),
     }
 
     sonuc = None
