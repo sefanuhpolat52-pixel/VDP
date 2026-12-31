@@ -637,6 +637,20 @@ def _kaynak_coz(veri):
 
     return sonuc
 
+def _hata_metni(veri):
+    # Yanit 200 gelse de icinde hata listesi olabilir; sebep kaybolmasin
+    hatalar = veri.get("errors") if isinstance(veri, dict) else None
+    if not isinstance(hatalar, list) or not hatalar:
+        return ""
+    parcalar = []
+    for hata in hatalar[:3]:
+        if isinstance(hata, dict):
+            metin = hata.get("message") or hata.get("code") or ""
+            if metin:
+                parcalar.append(str(metin))
+        elif isinstance(hata, str):
+            parcalar.append(hata)
+    return " | ".join(parcalar)
 
 def _kaynak(yazici, argumanlar):
     kimlik = argumanlar.get("kimlik") or ""
