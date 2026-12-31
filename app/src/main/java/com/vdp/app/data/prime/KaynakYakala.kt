@@ -2,24 +2,28 @@ package com.vdp.app.data.prime
 
 import android.annotation.SuppressLint
 import android.content.Context
+import android.view.View
 import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
+import android.webkit.WebChromeClient
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
 import org.json.JSONObject
 
 // Sayfanın kendi oynatıcısı MPD ve lisans adresini üretir
-// Görünmez WebView sayfayı açar, oynat düğmesine basar, gelen yanıtı okur
+// Görünmez WebView sayfayı açar, oynatmayı zorlar, gelen yanıtı okur
 object KaynakYakala {
 
-    // fetch ve XHR sarılır; ilgili istek ve yanıt köprüye gönderilir
     private const val BETIK = """(function(){
-  if (window.__vdpKuruldu) return;
+  if (window.__vdpKuruldu) return "kurulu";
   window.__vdpKuruldu = true;
   function bildir(u, g, tur) {
     try { AndroidKopru.yakala(String(u), String(g || ""), String(tur)); } catch (e) {}
@@ -52,34 +56,32 @@ object KaynakYakala {
     });
     return os.apply(this, arguments);
   };
+  return "kuruldu";
 })()"""
 
-    // Oynat düğmesini arar ve basar
+    // Oynat düğmesini önce seçiciyle, olmazsa metinle arar
     private const val OYNAT_BETIGI = """(function(){
-  if (window.__vdpOynat) return "zaten";
-  window.__vdpOynat = true;
+  function tik(d) { try { d.click(); return true; } catch (e) { return false; } }
   var seciciler = [
     '[data-testid="play-button"]',
-    '[data-testid*=play] button',
     'button[aria-label*="Oynat"]',
     'button[aria-label*="Play"]',
+    '[data-testid*=play] button',
     'a[href*="/player/"]',
     '.play-btn'
   ];
-  var bulundu = false;
-  function dene() {
-    for (var i = 0; i < seciciler.length; i++) {
-      var d = document.querySelector(seciciler[i]);
-      if (d) { d.click(); bulundu = true; return; }
+  for (var i = 0; i < seciciler.length; i++) {
+    var d = document.querySelector(seciciler[i]);
+    if (d && tik(d)) return "basti";
+  }
+  var dugmeler = document.querySelectorAll('button, a, div[role="button"]');
+  for (var j = 0; j < dugmeler.length && j < 400; j++) {
+    var t = (dugmeler[j].innerText || "").toLowerCase();
+    if (t.indexOf("oynat") >= 0 || t.indexOf("play") >= 0) {
+      if (tik(dugmeler[j])) return "basti";
     }
   }
-  dene();
-  var n = 0;
-  var t = setInterval(function () {
-    if (bulundu || n++ > 24) { clearInterval(t); return; }
-    dene();
-  }, 500);
-  return bulundu ? "basti" : "dugme yok";
+  return "yok";
 })()"""
 
     private val MANIFEST =
@@ -88,7 +90,6 @@ object KaynakYakala {
     private val SES_ANAHTAR = listOf("audiotracks", "audiotracklist")
     private val ALT_ANAHTAR = listOf("subtitleurls", "subtitletracks")
 
-    // Teşhis için tutulan kısa liste
     private val gorulen = ArrayDeque<String>()
 
     private fun kaydet(metin: String) {
@@ -109,7 +110,6 @@ object KaynakYakala {
         return ""
     }
 
-    // Yanıt gövdesinden kaynak alanları toplanır
     private fun coz(govde: String): PrimeKaynak? {
         val veri = try {
             JSONObject(govde)
@@ -200,7 +200,6 @@ object KaynakYakala {
         return PrimeKaynak(mpd, lisans, pssh, sesler, altyazilar)
     }
 
-    // Sayfayı açar, oynatmayı başlatır, ilk uygun yanıtı döndürür
     @SuppressLint("SetJavaScriptEnabled")
     suspend fun al(context: Context, kimlik: String): PrimeSonuc<PrimeKaynak> =
         withContext(Dispatchers.Main) {
@@ -208,16 +207,26 @@ object KaynakYakala {
 
             val sonuc = CompletableDeferred<PrimeSonuc<PrimeKaynak>>()
             val uygulama = context.applicationContext
-            var oynatDurumu = "denenmedi"
+            var tiklama = "denenmedi"
+            var ilerleme = 0
             var sayfa = ""
 
             val web = WebView(uygulama)
+            val zamanlayici = CoroutineScope(Dispatchers.Main)
+
             try {
                 web.settings.javaScriptEnabled = true
                 web.settings.domStorageEnabled = true
                 web.settings.databaseEnabled = true
                 web.settings.mediaPlaybackRequiresUserGesture = false
                 web.settings.userAgentString = PrimeSession.MASAUSTU_UA
+
+                // Ekrana bağlı olmadığı için ölçü elle verilir
+                web.measure(
+                    View.MeasureSpec.makeMeasureSpec(1080, View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(1920, View.MeasureSpec.EXACTLY)
+                )
+                web.layout(0, 0, 1080, 1920)
 
                 val cerez = PrimeSession.cerez(uygulama)
                 if (!cerez.isNullOrBlank()) {
@@ -245,6 +254,12 @@ object KaynakYakala {
                     }
                 }, "AndroidKopru")
 
+                web.webChromeClient = object : WebChromeClient() {
+                    override fun onProgressChanged(gorsel: WebView?, yeni: Int) {
+                        ilerleme = yeni
+                    }
+                }
+
                 web.webViewClient = object : WebViewClient() {
                     override fun onPageStarted(
                         gorsel: WebView,
@@ -258,24 +273,28 @@ object KaynakYakala {
                     override fun onPageFinished(gorsel: WebView, url: String?) {
                         sayfa = url ?: ""
                         gorsel.evaluateJavascript(BETIK, null)
+                    }
+                }
 
-                        // Sayfa yerleşsin, sonra oynat düğmesine bas
-                        gorsel.postDelayed({
-                            gorsel.evaluateJavascript(BETIK, null)
-                            gorsel.evaluateJavascript(OYNAT_BETIGI) { cevap ->
-                                oynatDurumu = cevap ?: "cevapsiz"
-                            }
-                        }, 2500)
+                // Kanca ve tıklama, sayfa bitmese de düzenli denenir
+                zamanlayici.launch {
+                    repeat(26) {
+                        delay(1500)
+                        if (sonuc.isCompleted) return@launch
+                        web.evaluateJavascript(BETIK, null)
+                        web.evaluateJavascript(OYNAT_BETIGI) { cevap ->
+                            if (cevap != null && cevap.contains("basti")) tiklama = "basti"
+                        }
                     }
                 }
 
                 web.loadUrl("https://www.primevideo.com/detail/$kimlik")
 
-                withTimeoutOrNull(45_000) { sonuc.await() } ?: run {
+                withTimeoutOrNull(42_000) { sonuc.await() } ?: run {
                     val liste = synchronized(gorulen) { gorulen.joinToString(" | ") }
                     PrimeSonuc.Hata(
-                        "yakalanan istek yok (oynat=$oynatDurumu, sayfa=$sayfa, " +
-                            "gorulen=${if (liste.isBlank()) "yok" else liste})"
+                        "yakalanan istek yok (tiklama=$tiklama, ilerleme=$ilerleme, " +
+                            "sayfa=$sayfa, gorulen=${if (liste.isBlank()) "yok" else liste})"
                     )
                 }
             } catch (hata: Exception) {
