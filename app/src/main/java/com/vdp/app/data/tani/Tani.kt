@@ -16,6 +16,7 @@ import com.vdp.app.data.prime.PrimeKaynak
 import com.vdp.app.data.prime.PrimeRepository
 import com.vdp.app.data.prime.PrimeSession
 import com.vdp.app.data.prime.PrimeSonuc
+import com.vdp.app.data.prime.PrimeTercih
 import com.vdp.app.python.PythonBridge
 import com.vdp.app.util.Cdm
 import com.vdp.app.util.Ffmpeg
@@ -25,6 +26,8 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
 import kotlin.coroutines.resume
 
 // Adım durumu
@@ -61,11 +64,12 @@ object Tani {
 
     val adimlar = listOf(
         TaniAdimi("python", "Python ortamı", "Gömülü Python ve betik modülü yüklenir"),
-        TaniAdimi("cdm", "Widevine cihazı", "Cihazın DRM desteği ve güvenlik düzeyi"),
+        TaniAdimi("cdm", "Cihaz DRM", "Cihazın Widevine desteği ve güvenlik düzeyi"),
         TaniAdimi("oturum", "Oturum çerezi", "Kayıtlı Prime oturumu denetlenir"),
         TaniAdimi("katalog", "Katalog", "Ana sayfa rafları çekilir"),
-        TaniAdimi("detay", "Detay", "Örnek başlığın detayı çekilir"),
-        TaniAdimi("kaynak", "Kaynak", "MPD, lisans ve altyazı çözülür"),
+        TaniAdimi("detay", "Detay", "Örnek başlığın detayı ve bölümleri çekilir"),
+        TaniAdimi("kaynak", "Kaynak", "MPD, PSSH ve altyazılar çözülür"),
+        TaniAdimi("hd", "HD kaynak", "Manifestte 720p ve üstü var mı"),
         TaniAdimi("lisans", "Lisans", "Widevine anahtarları çıkarılır"),
         TaniAdimi("araclar", "Araçlar", "ffmpeg ve cihaz sertifikası hazırlanır"),
         TaniAdimi("depo", "İndirme deposu", "Önbellek ve veritabanı açılır"),
@@ -79,6 +83,7 @@ object Tani {
         "katalog" -> katalog(context)
         "detay" -> detay(context)
         "kaynak" -> kaynak(context)
+        "hd" -> hd(context)
         "lisans" -> lisans(context)
         "araclar" -> araclar(context)
         "depo" -> depo(context)
@@ -104,9 +109,9 @@ object Tani {
     }
 
     private fun cdm(context: Context): TaniSonuc {
+        val sertifikaVar = Cdm.varMi(context)
         return try {
-            val destek = MediaDrm.isCryptoSchemeSupported(C.WIDEVINE_UUID)
-            if (!destek) {
+            if (!MediaDrm.isCryptoSchemeSupported(C.WIDEVINE_UUID)) {
                 return TaniSonuc(TaniDurum.Kaldi, "Cihazda Widevine yok")
             }
             val drm = MediaDrm(C.WIDEVINE_UUID)
@@ -122,11 +127,25 @@ object Tani {
             }
             drm.release()
 
-            val mesaj = "Widevine hazır (düzey $duzey, sürüm $surum)"
-            if (duzey == "L3") {
-                TaniSonuc(TaniDurum.Uyari, mesaj, "L3 yazılımsal çözüm; 1080p sınırı olabilir")
-            } else {
-                TaniSonuc(TaniDurum.Gecti, mesaj)
+            val ayrinti = "cihaz düzeyi $duzey, sürüm $surum, sertifika ${if (sertifikaVar) "var" else "yok"}"
+            when {
+                !sertifikaVar -> TaniSonuc(
+                    TaniDurum.Kaldi,
+                    "Cihaz sertifikası çıkarılamadı",
+                    "${Cdm.sonHata ?: "assets/cdm/device.wvd yok"} · $ayrinti"
+                )
+
+                duzey == "L1" -> TaniSonuc(
+                    TaniDurum.Gecti,
+                    "Cihaz L1",
+                    "$ayrinti · indirme yazılımsal CDM ile yapılır, HD için HD adımına bak"
+                )
+
+                else -> TaniSonuc(
+                    TaniDurum.Uyari,
+                    "Cihaz $duzey",
+                    "$ayrinti · indirme SD kalır"
+                )
             }
         } catch (hata: Exception) {
             TaniSonuc(TaniDurum.Kaldi, "MediaDrm açılamadı", "${hata.javaClass.simpleName}: ${hata.message}")
@@ -145,10 +164,14 @@ object Tani {
         val ayrinti = "session-token ${jeton?.length ?: 0} karakter, " +
             "at-main ${ana?.length ?: 0} karakter, profil ${if (profil.isNullOrBlank()) "yok" else "var"}"
 
-        return if (PrimeSession.girisVarMi(cerez)) {
-            TaniSonuc(TaniDurum.Gecti, "Oturum çerezi geçerli", ayrinti)
+        if (!PrimeSession.girisVarMi(cerez)) {
+            return TaniSonuc(TaniDurum.Kaldi, "Anonim çerez var, oturum yok", ayrinti)
+        }
+        // at-main boşsa uçlar 400'e yatkın; çerez tazelenmeli
+        return if (ana.isNullOrBlank()) {
+            TaniSonuc(TaniDurum.Uyari, "Oturum eksik yakalanmış", "$ayrinti · Prime sekmesinde sayfayı yenile")
         } else {
-            TaniSonuc(TaniDurum.Kaldi, "Anonim çerez var, oturum yok", ayrinti)
+            TaniSonuc(TaniDurum.Gecti, "Oturum çerezi geçerli", ayrinti)
         }
     }
 
@@ -177,11 +200,16 @@ object Tani {
         val kimlik = ornek ?: return TaniSonuc(TaniDurum.Kaldi, "Örnek başlık yok", "Önce katalog adımı geçmeli")
 
         return when (val sonuc = PrimeRepository.detay(context, kimlik)) {
-            is PrimeSonuc.Basarili -> TaniSonuc(
-                TaniDurum.Gecti,
-                "Detay okundu: ${sonuc.veri.baslik.ad}",
-                "${sonuc.veri.bolumler.size} bölüm bulundu"
-            )
+            is PrimeSonuc.Basarili -> {
+                val dolu = sonuc.veri.bolumler.isNotEmpty()
+                val ayrinti = "${sonuc.veri.bolumler.size} bölüm, ${sonuc.veri.sezonlar.size} sezon, " +
+                    "özet ${sonuc.veri.ozet.length} karakter"
+                if (dolu) {
+                    TaniSonuc(TaniDurum.Gecti, "Detay okundu: ${sonuc.veri.baslik.ad}", ayrinti)
+                } else {
+                    TaniSonuc(TaniDurum.Uyari, "Detay okundu ama bölüm yok", ayrinti)
+                }
+            }
 
             is PrimeSonuc.Hata -> TaniSonuc(TaniDurum.Kaldi, "Detay alınamadı", sonuc.mesaj)
             PrimeSonuc.OturumBitti -> TaniSonuc(TaniDurum.Kaldi, "Oturum düştü", "Detay isteği giriş duvarına düştü")
@@ -198,27 +226,83 @@ object Tani {
                 val veri = sonuc.veri
                 val eksik = when {
                     veri.lisans.isBlank() -> "lisans adresi yok"
-                    veri.pssh.isBlank() -> "pssh manifestten okunamadı"
+                    veri.pssh.isBlank() -> "pssh kurulamadı"
                     else -> ""
                 }
+                val ayrinti = "ses ${veri.sesler.size}, altyazı ${veri.altyazilar.size}, " +
+                    "mpd ${veri.mpd.length} karakter"
                 if (eksik.isNotEmpty()) {
-                    TaniSonuc(
-                        TaniDurum.Uyari,
-                        "Kaynak kısmi: $eksik",
-                        "mpd ${veri.mpd.length} karakter, ses ${veri.sesler.size}, altyazı ${veri.altyazilar.size}"
-                    )
+                    TaniSonuc(TaniDurum.Uyari, "Kaynak kısmi: $eksik", ayrinti)
                 } else {
-                    TaniSonuc(
-                        TaniDurum.Gecti,
-                        "Kaynak çözüldü",
-                        "mpd ${veri.mpd.length} karakter, lisans var, pssh var, " +
-                            "ses ${veri.sesler.size}, altyazı ${veri.altyazilar.size}"
-                    )
+                    TaniSonuc(TaniDurum.Gecti, "Kaynak çözüldü", ayrinti)
                 }
             }
 
             is PrimeSonuc.Hata -> TaniSonuc(TaniDurum.Kaldi, "Kaynak alınamadı", sonuc.mesaj)
             PrimeSonuc.OturumBitti -> TaniSonuc(TaniDurum.Kaldi, "Oturum düştü", "Kaynak isteği giriş duvarına düştü")
+        }
+    }
+
+    // Manifestteki en yüksek çözünürlük; HD'nin gerçekten verilip verilmediğini söyler
+    private fun enYuksek(adres: String, cerez: String): Int = try {
+        val baglanti = (URL(adres).openConnection() as HttpURLConnection).apply {
+            connectTimeout = 12000
+            readTimeout = 15000
+            setRequestProperty("User-Agent", PrimeSession.MASAUSTU_UA)
+            setRequestProperty("Cookie", cerez)
+            setRequestProperty("Origin", "https://www.primevideo.com")
+            setRequestProperty("Referer", "https://www.primevideo.com/")
+        }
+        baglanti.connect()
+        if (baglanti.responseCode != 200) {
+            0
+        } else {
+            val metin = baglanti.inputStream.bufferedReader().use { it.readText() }
+            Regex("height=\"(\\d+)\"").findAll(metin)
+                .mapNotNull { it.groupValues[1].toIntOrNull() }
+                .maxOrNull() ?: 0
+        }
+    } catch (_: Exception) {
+        0
+    }
+
+    private suspend fun hd(context: Context): TaniSonuc {
+        val kimlik = ornek ?: return TaniSonuc(TaniDurum.Kaldi, "Örnek başlık yok", "Önce katalog adımı geçmeli")
+        val cerez = PrimeSession.cerez(context) ?: return TaniSonuc(TaniDurum.Kaldi, "Çerez yok")
+
+        val eski = PrimeTercih.hdDene(context)
+        PrimeTercih.hdDeneYaz(context, true)
+        PrimeRepository.kaynakTemizle()
+
+        val sonuc = try {
+            PrimeRepository.kaynak(context, kimlik)
+        } finally {
+            PrimeTercih.hdDeneYaz(context, eski)
+            PrimeRepository.kaynakTemizle()
+        }
+
+        return when (sonuc) {
+            is PrimeSonuc.Basarili -> {
+                val yukseklik = withContext(Dispatchers.IO) { enYuksek(sonuc.veri.mpd, cerez) }
+                when {
+                    yukseklik >= 720 -> TaniSonuc(
+                        TaniDurum.Gecti,
+                        "HD kaynak var ($yukseklik p)",
+                        "HD anahtarını açabilirsin"
+                    )
+
+                    yukseklik > 0 -> TaniSonuc(
+                        TaniDurum.Uyari,
+                        "Yalnızca SD var ($yukseklik p)",
+                        "Sertifika yazılımsal olabilir; HD anahtarı kapalı kalsın"
+                    )
+
+                    else -> TaniSonuc(TaniDurum.Uyari, "Manifest okunamadı", "Çözünürlük belirlenemedi")
+                }
+            }
+
+            is PrimeSonuc.Hata -> TaniSonuc(TaniDurum.Uyari, "HD kaynak alınamadı", sonuc.mesaj)
+            PrimeSonuc.OturumBitti -> TaniSonuc(TaniDurum.Kaldi, "Oturum düştü")
         }
     }
 
@@ -280,18 +364,20 @@ object Tani {
         val cerez = PrimeSession.cerez(context)
             ?: return TaniSonuc(TaniDurum.Kaldi, "Çerez yok")
 
-        val sonuc = withTimeoutOrNull(40_000) {
+        val sonuc = withTimeoutOrNull(45_000) {
             pyCagir(
                 "lisans",
                 mapOf(
                     "pssh" to veri.pssh,
                     "lisans" to veri.lisans,
                     "cdm" to cdmYolu,
+                    "kimlik" to (ornek ?: ""),
+                    "cihaz" to PrimeTercih.cihazKimlik(context),
                     "cerez" to cerez,
                     "ua" to PrimeSession.MASAUSTU_UA
                 )
             )
-        } ?: return TaniSonuc(TaniDurum.Kaldi, "Lisans zaman aşımı", "40 saniyede yanıt yok")
+        } ?: return TaniSonuc(TaniDurum.Kaldi, "Lisans zaman aşımı", "45 saniyede yanıt yok")
 
         return when (sonuc) {
             is Py.Hata -> TaniSonuc(TaniDurum.Kaldi, "Lisans alınamadı", sonuc.mesaj)
@@ -306,10 +392,26 @@ object Tani {
                     }
                 }
                 anahtarlar = bulunan
-                if (bulunan.isEmpty()) {
-                    TaniSonuc(TaniDurum.Kaldi, "Anahtar dönmedi")
-                } else {
-                    TaniSonuc(TaniDurum.Gecti, "${bulunan.size} anahtar çıkarıldı", "KID ve anahtarlar bellekte")
+                // SD'ye inilerek alındıysa kaynak tazelenir
+                val yeni = sonuc.json.optJSONObject("kaynak")
+                if (yeni != null) {
+                    sonKaynak = PrimeKaynak(
+                        mpd = yeni.optString("mpd"),
+                        lisans = yeni.optString("lisans"),
+                        pssh = yeni.optString("pssh"),
+                        sesler = veri.sesler,
+                        altyazilar = veri.altyazilar
+                    )
+                }
+                when {
+                    bulunan.isEmpty() -> TaniSonuc(TaniDurum.Kaldi, "Anahtar dönmedi")
+                    yeni != null -> TaniSonuc(
+                        TaniDurum.Uyari,
+                        "${bulunan.size} anahtar, SD'ye inildi",
+                        "HD lisansı boş döndü; indirme SD sürer"
+                    )
+
+                    else -> TaniSonuc(TaniDurum.Gecti, "${bulunan.size} anahtar çıkarıldı", "KID ve anahtarlar bellekte")
                 }
             }
         }
