@@ -232,11 +232,11 @@ object Tani {
                 val veri = sonuc.veri
                 val eksik = when {
                     veri.lisans.isBlank() -> "lisans adresi yok"
-                    veri.pssh.isBlank() -> "pssh kurulamadı"
+                    veri.pssh.isBlank() -> "pssh bulunamadı"
                     else -> ""
                 }
                 val ayrinti = "ses ${veri.sesler.size}, altyazı ${veri.altyazilar.size}, " +
-                    "mpd ${veri.mpd.length} karakter"
+                    "mpd ${veri.mpd.length} karakter, pssh ${veri.psshKaynak.ifBlank { "?" }}"
                 if (eksik.isNotEmpty()) {
                     TaniSonuc(TaniDurum.Uyari, "Kaynak kısmi: $eksik", ayrinti)
                 } else {
@@ -375,6 +375,7 @@ object Tani {
                 "lisans",
                 mapOf(
                     "pssh" to veri.pssh,
+                    "pssh_kaynak" to veri.psshKaynak,
                     "lisans" to veri.lisans,
                     "cdm" to cdmYolu,
                     "kimlik" to (ornek ?: ""),
@@ -406,7 +407,8 @@ object Tani {
                         lisans = yeni.optString("lisans"),
                         pssh = yeni.optString("pssh"),
                         sesler = veri.sesler,
-                        altyazilar = veri.altyazilar
+                        altyazilar = veri.altyazilar,
+                        psshKaynak = yeni.optString("pssh_kaynak")
                     )
                 }
                 when {
