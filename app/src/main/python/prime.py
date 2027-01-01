@@ -1,6 +1,6 @@
 # Prime Video katalog ve oynatma hattı
 # Oynatma Amazon'un PRS ucuyla yapılır: envelope -> PlaybackResources -> lisans
-# PSSH manifestte yoksa init segmentinin içinden okunur
+# PSSH manifestte yoksa init segmentinin içinden okunur, o da yoksa KID'den kurulur
 import base64
 import hashlib
 import html as html_mod
@@ -23,6 +23,7 @@ TEST_LISANS = "https://proxy.uat.widevine.com/proxy?provider=widevine_test"
 
 PAZAR = "A3K6Y4MI8GDYMT"
 UX = "tr_TR"
+CIHAZ_TURU = "AOAGZA014O5RE"
 ZAMAN_ASIMI = 15
 
 ZARF_TTL = 300
@@ -31,6 +32,32 @@ _cihaz_bellek = ""
 _calisan_atv = ""
 
 WIDEVINE_SISTEM = bytes.fromhex("edef8ba979d64acea3c827dcd51d21ed")
+
+# Amazon'un prod Widevine servis sertifikası (provider: amazon.com-prod)
+# Gerçek Chrome oynatıcısı meydanı bununla şifreler; lisans sunucusu bekler.
+AMAZON_SERTIFIKA = (
+    "CAUSwgUKvAIIAxIQCuQRtZRasVgFt7DIvVtVHBi17OSpBSKOAjCCAQoCggEBAKU2UrYVOSDlcXajWhpEgGhqGraJtFdUPgu6plJGy9ViaRn5mhyXON5PXm"
+    "w1krQdi0SLxf00FfIgnYFLpDfvNeItGn9rcx0RNPwP39PW7aW0Fbqi6VCaKWlR24kRpd7NQ4woyMXr7xlBWPwPNxK4xmR/6UuvKyYWEkroyeIjWHAqgCjC"
+    "mpfIpVcPsyrnMuPFGl82MMVnAhTweTKnEPOqJpxQ1bdQvVNCvkba5gjOTbEnJ7aXegwhmCdRQzXjTeEV2dO8oo5YfxW6pRBovzF6wYBMQYpSCJIA24ptAP"
+    "/2TkneyJuqm4hJNFvtF8fsBgTQQ4TIhnX4bZ9imuhivYLa6HsCAwEAAToPYW1hem9uLmNvbS1wcm9kEoADETQD6R0H/h9fyg0Hw7mj0M7T4s0bcBf4fMhA"
+    "Rpwk2X4HpvB49bJ5Yvc4t41mAnXGe/wiXbzsddKMiMffkSE1QWK1CFPBgziU23y1PjQToGiIv/sJIFRKRJ4qMBxIl95xlvSEzKdt68n7wqGa442+uAgk7C"
+    "XU3uTfVofYY76CrPBnEKQfad/CVqTh48geNTb4qRH1TX30NzCsB9NWlcdvg10pCnWSm8cSHu1d9yH+2yQgsGe52QoHHCqHNzG/wAxMYWTevXQW7EPTBeFy"
+    "SPY0xUN+2F2FhCf5/A7uFUHywd0zNTswh0QJc93LBTh46clRLO+d4RKBiBSj3rah6Y5iXMw9N9o58tCRc9gFHrjfMNubopWHjDOO3ATUgqXrTp+fKVCmsG"
+    "uGl1ComHxXV9i1AqHwzzY2JY2vFqo73jR3IElr6oChPIwcNokmNc0D4TXtjE0BoYkbWKJfHvJJihzMOvDicWUsemVHvua9/FBtpbHgpbgwijFPjtQF9Ldb"
+    "8Swf"
+)
+
+# Eski CDM blobları eski sürüm ve Android kimliği taşır; Amazon web ucuna
+# Chrome gibi görünmesi gerekir. Sadece token dışındaki alanlar değişir.
+YENI_KIMLIK = {
+    "company_name": "Google",
+    "model_name": "Chrome",
+    "product_name": "Chrome",
+    "architecture": "x86_64",
+    "build_info": "Chrome 138.0.0.0",
+    "widevine_cdm_version": "19.0.0",
+    "oem_crypto_build_information": "15.0.0",
+}
 
 
 def olay(yazici, tur, **alanlar):
@@ -50,7 +77,7 @@ def _harita(argumanlar):
 
 
 def cihaz_kimlik(argumanlar):
-    # Kotlin'den gelen kalıcı kimlik, sonra çerezdeki device-id, sonra rastgele
+    # Kotlin'den gelen kalıcı kimlik, sonra çerezdeki device-id, sonra UA'dan türetilen
     global _cihaz_bellek
     verilen = (argumanlar.get("cihaz") or "").strip()
     if len(verilen) >= 20:
@@ -60,7 +87,8 @@ def cihaz_kimlik(argumanlar):
     if len(deger) >= 20:
         return deger
     if not _cihaz_bellek:
-        _cihaz_bellek = "".join(random.choice("0123456789abcdef") for _ in range(56))
+        ua = argumanlar.get("ua") or MASAUSTU_UA
+        _cihaz_bellek = hashlib.sha224(("CustomerID" + ua).encode()).hexdigest()
     return _cihaz_bellek
 
 
@@ -617,7 +645,7 @@ def _prs(argumanlar, zarf, tid, hd):
     govde = json.dumps(_prs_govde(zarf, tid, hd), separators=(",", ":"))
     params = {
         "deviceID": cihaz_kimlik(argumanlar),
-        "deviceTypeID": "AOAGZA014O5RE",
+        "deviceTypeID": CIHAZ_TURU,
         "gascEnabled": "true",
         "marketplaceID": PAZAR,
         "uxLocale": UX,
@@ -648,7 +676,52 @@ def _prs(argumanlar, zarf, tid, hd):
     raise RuntimeError("Oynatma kaynağı alınamadı (%s)" % son)
 
 
-def _kaynak_coz(veri, argumanlar, tid):
+def _musteri_bul(veri):
+    # Lisans isteği müşteri kimliğini zorunlu tutuyor
+    yigin = [veri]
+    while yigin:
+        dugum = yigin.pop()
+        if isinstance(dugum, dict):
+            for anahtar, deger in dugum.items():
+                if anahtar == "grantedByCustomerId" and isinstance(deger, str) and deger:
+                    return deger
+                if isinstance(deger, (dict, list)):
+                    yigin.append(deger)
+        elif isinstance(dugum, list):
+            yigin.extend(dugum)
+    return ""
+
+
+def _lisans_adresi(argumanlar, tid, musteri, hd):
+    params = [
+        ("asin", tid),
+        ("consumptionType", "Streaming"),
+        ("desiredResources", "PlayReadyLicense"),
+        ("deviceTypeID", CIHAZ_TURU),
+        ("deviceID", cihaz_kimlik(argumanlar)),
+        ("firmware", "1"),
+        ("gascEnabled", "true"),
+        ("marketplaceID", PAZAR),
+        ("resourceUsage", "ImmediateConsumption"),
+        ("videoMaterialType", "Feature"),
+        ("operatingSystemName", "Windows"),
+        ("operatingSystemVersion", "10.0"),
+        ("deviceDrmOverride", "CENC"),
+        ("deviceStreamingTechnologyOverride", "DASH"),
+        ("deviceVideoQualityOverride", "HD" if hd else "SD"),
+        ("deviceHdrFormatsOverride", "None"),
+        ("uxLocale", UX),
+        ("titleId", tid),
+    ]
+    if musteri:
+        params.append(("customerID", musteri))
+    return "%s/playback/drm/GetWidevineLicense?%s" % (
+        _calisan_atv or ATV[0],
+        "&".join("%s=%s" % (k, quote(str(v), safe="")) for k, v in params),
+    )
+
+
+def _kaynak_coz(veri, argumanlar, tid, hd=False):
     # MPD ve altyazı adresleri tüm yanıttan toplanır
     mpd = ""
     adaylar = []
@@ -718,23 +791,17 @@ def _kaynak_coz(veri, argumanlar, tid):
 
     gez(veri)
 
-    lisans = "%s/playback/drm-vod/GetWidevineLicense?%s" % (
-        _calisan_atv or ATV[0],
-        "&".join(
-            "%s=%s" % (k, v)
-            for k, v in {
-                "deviceID": cihaz_kimlik(argumanlar),
-                "deviceTypeID": "AOAGZA014O5RE",
-                "gascEnabled": "true",
-                "marketplaceID": PAZAR,
-                "uxLocale": UX,
-                "firmware": "1",
-                "titleId": tid,
-            }.items()
-        ),
-    )
+    musteri = _musteri_bul(veri)
+    lisans = _lisans_adresi(argumanlar, tid, musteri, hd)
 
-    return {"mpd": mpd, "lisans": lisans, "pssh": "", "sesler": sesler, "altyazilar": altyazilar}
+    return {
+        "mpd": mpd,
+        "lisans": lisans,
+        "pssh": "",
+        "sesler": sesler,
+        "altyazilar": altyazilar,
+        "musteri": musteri,
+    }
 
 
 # ---- PSSH ----
@@ -810,7 +877,7 @@ def kaynak_coz(argumanlar, kimlik, tur="", hd=False):
     for hd_dene in ([True, False] if hd else [False]):
         try:
             veri = _prs(argumanlar, zarf, tid, hd_dene)
-            sonuc = _kaynak_coz(veri, argumanlar, tid)
+            sonuc = _kaynak_coz(veri, argumanlar, tid, hd_dene)
         except Exception as hata:
             denemeler.append("%s: %s" % ("HD" if hd_dene else "SD", hata))
             continue
@@ -858,19 +925,95 @@ def _kaynak(yazici, argumanlar):
     olay(yazici, "bitti", veri=veri)
 
 
-# ---- meydan ----
+# ---- CDM ----
+
+def _cihaz_yukle(yol):
+    # Blob eskiyse Chrome kimliğine ve güncel CDM sürümüne çekilir.
+    # Yama yalnızca token dışındaki alanlara dokunur, imza bozulmaz.
+    from pywidevine.device import Device
+
+    cihaz = Device.load(yol)
+    gunluk = {"tur": str(getattr(cihaz, "type", "") or "")}
+    try:
+        from pywidevine.license_protocol_pb2 import ClientIdentification
+
+        kimlik = ClientIdentification()
+        kimlik.ParseFromString(cihaz.client_id)
+        for kayit in kimlik.client_info:
+            gunluk[kayit.name] = kayit.value
+
+        degisti = False
+        if str(getattr(cihaz, "type", "")) != "CHROME":
+            try:
+                kimlik.type = Device.Types.CHROME.value
+                cihaz.type = Device.Types.CHROME
+                degisti = True
+            except Exception:
+                pass
+
+        for ad, deger in YENI_KIMLIK.items():
+            mevcut = next((k for k in kimlik.client_info if k.name == ad), None)
+            if mevcut is None:
+                yeni = kimlik.client_info.add()
+                yeni.name = ad
+                yeni.value = deger
+                degisti = True
+            elif mevcut.value != deger:
+                mevcut.value = deger
+                degisti = True
+
+        if degisti:
+            cihaz.client_id = kimlik.SerializeToString()
+            gunluk["yamalandi"] = True
+    except Exception as hata:
+        gunluk["yama_hatasi"] = str(hata)
+    return cihaz, gunluk
+
+
+def _anahtar_uyumu(cihaz):
+    # client_id'deki açık anahtar ile özel anahtar aynı çiftten mi
+    try:
+        from pywidevine.license_protocol_pb2 import ClientIdentification
+
+        kimlik = ClientIdentification()
+        kimlik.ParseFromString(cihaz.client_id)
+        genel = kimlik.token.certificate.public_key
+        if not genel:
+            return None
+        ozel = cihaz.private_key.public_key().public_numbers()
+        n = ozel.n.to_bytes((ozel.n.bit_length() + 7) // 8, "big")
+        return n == genel
+    except Exception:
+        return None
+
+
+def _sertifika_ayarla(cdm, oturum):
+    for ad in ("get_service_certificate", "set_service_certificate"):
+        islev = getattr(cdm, ad, None)
+        if islev is None:
+            continue
+        try:
+            islev(oturum, base64.b64decode(AMAZON_SERTIFIKA))
+            return True
+        except Exception:
+            continue
+    return False
+
 
 def _meydan(cdm, oturum, pssh_degeri, PSSH):
-    # Gizlilik modu VMP dosyası ister; blobda yoksa meydan bozuk çıkar
+    # Gerçek oynatıcı gibi: meydan servis sertifikasıyla şifrelenir (gizlilik modu)
     son = None
-    for gizli in (False, True):
+    if _sertifika_ayarla(cdm, oturum):
         try:
-            return cdm.get_license_challenge(oturum, PSSH(pssh_degeri), privacy_mode=gizli)
-        except TypeError:
-            return cdm.get_license_challenge(oturum, PSSH(pssh_degeri))
+            return cdm.get_license_challenge(oturum, PSSH(pssh_degeri), privacy_mode=True)
         except Exception as hata:
             son = hata
-    raise son
+    try:
+        return cdm.get_license_challenge(oturum, PSSH(pssh_degeri), privacy_mode=False)
+    except TypeError:
+        return cdm.get_license_challenge(oturum, PSSH(pssh_degeri))
+    except Exception as hata:
+        raise son or hata
 
 
 def _meydan_gecerli(meydan):
@@ -885,7 +1028,7 @@ def _meydan_gecerli(meydan):
 # ---- sertifika sağlığı ----
 
 def _cdm_saglik(yazici, argumanlar):
-    # Widevine'in test sunucusu; Amazon'a hiç bulaşmadan sertifikayı yoklar
+    # 1) yerel anahtar çifti denetimi, 2) Widevine test sunucusu
     cdm_yolu = argumanlar.get("cdm") or ""
     if not cdm_yolu:
         olay(yazici, "hata", mesaj="CDM yolu yok")
@@ -893,107 +1036,188 @@ def _cdm_saglik(yazici, argumanlar):
 
     try:
         from pywidevine.cdm import Cdm as WidevineCdm
-        from pywidevine.device import Device
         from pywidevine.pssh import PSSH
     except Exception as hata:
         olay(yazici, "hata", mesaj="pywidevine yüklenemedi: %s" % hata)
         return
 
+    try:
+        cihaz, gunluk = _cihaz_yukle(cdm_yolu)
+    except Exception as hata:
+        olay(yazici, "hata", mesaj="CDM yüklenemedi: %s" % hata)
+        return
+
+    uyum = _anahtar_uyumu(cihaz)
+    duzey = str(getattr(cihaz, "security_level", "") or "bilinmiyor")
+    vmp = bool(getattr(cihaz, "vmp", None))
+
     kid = "".join(random.choice("0123456789abcdef") for _ in range(32))
     pssh = _pssh_kur(kid, "vdp-saglik")
 
-    duzey = "bilinmiyor"
-    vmp = False
+    duz = None
+    gizli = None
     try:
-        cihaz = Device.load(cdm_yolu)
-        duzey = str(getattr(cihaz, "security_level", "") or "bilinmiyor")
-        vmp = bool(getattr(cihaz, "vmp", None))
         cdm = WidevineCdm.from_device(cihaz)
         oturum = cdm.open()
         try:
-            meydan = _meydan(cdm, oturum, pssh, PSSH)
-        finally:
-            try:
-                cdm.close(oturum)
-            except Exception:
-                pass
+            duz = cdm.get_license_challenge(oturum, PSSH(pssh), privacy_mode=False)
+        except TypeError:
+            duz = cdm.get_license_challenge(oturum, PSSH(pssh))
+        except Exception as hata:
+            duz = None
+            gunluk["duz_hatasi"] = str(hata)
+        try:
+            if _sertifika_ayarla(cdm, oturum):
+                gizli = cdm.get_license_challenge(oturum, PSSH(pssh), privacy_mode=True)
+        except Exception as hata:
+            gunluk["gizli_hatasi"] = str(hata)
+        try:
+            cdm.close(oturum)
+        except Exception:
+            pass
     except Exception as hata:
         olay(yazici, "hata", mesaj="Meydan üretilemedi: %s" % hata)
         return
 
-    gecerli = _meydan_gecerli(meydan)
-    bilgi = "düzey %s, vmp %s, meydan %d bayt, ayrıştırma %s" % (
-        duzey, "var" if vmp else "yok", len(meydan), "ok" if gecerli else "bozuk"
-    )
-    if not gecerli:
-        olay(yazici, "hata", mesaj="Meydan bozuk: %s" % bilgi)
+    sonuc = {
+        "uyum": uyum,
+        "duzey": duzey,
+        "vmp": vmp,
+        "kimlik": gunluk,
+        "duz": bool(duz) and _meydan_gecerli(duz),
+        "gizli": bool(gizli) and _meydan_gecerli(gizli),
+        "kod": 0,
+        "metin": "",
+    }
+
+    if not duz or not _meydan_gecerli(duz):
+        olay(yazici, "hata", mesaj="Meydan üretilemedi ya da ayrıştırılamadı", veri=sonuc)
         return
 
     try:
         yanit = requests.post(
             TEST_LISANS,
-            data=meydan,
+            data=duz,
             headers={"Content-Type": "application/octet-stream", "Accept": "*/*"},
             timeout=ZAMAN_ASIMI,
         )
+        sonuc["kod"] = yanit.status_code
+        sonuc["metin"] = (yanit.text or "")[:200]
     except Exception as hata:
-        olay(yazici, "hata", mesaj="Test sunucusuna ulaşılamadı: %s · %s" % (hata, bilgi))
-        return
+        sonuc["metin"] = "Test sunucusuna ulaşılamadı: %s" % hata
 
-    olay(yazici, "bitti", veri={
-        "kod": yanit.status_code,
-        "boyut": len(yanit.content),
-        "duzey": duzey,
-        "vmp": vmp,
-        "gecerli": gecerli,
-        "metin": (yanit.text or "")[:200],
-    })
+    if uyum is False:
+        sonuc["yorum"] = "Anahtar çifti uyumsuz: blob bozuk, yeni CDM gerekir"
+    elif sonuc["kod"] == 200:
+        sonuc["yorum"] = "Sertifika sağlam"
+    elif sonuc["kod"] == 0:
+        sonuc["yorum"] = "Test sunucusuna ulaşılamadı"
+    else:
+        sonuc["yorum"] = "Test sunucusu reddetti"
+
+    olay(yazici, "bitti", veri=sonuc)
 
 
 # ---- lisans ----
 
+def _lisans_hata(veri):
+    for anahtar in ("errorsByResource", "error"):
+        kaynak = veri.get(anahtar)
+        if isinstance(kaynak, dict):
+            for dugum in kaynak.values():
+                if isinstance(dugum, dict):
+                    kod = dugum.get("errorCode") or dugum.get("type") or ""
+                    mesaj = dugum.get("message") or ""
+                    if kod or mesaj:
+                        return ("%s %s" % (kod, mesaj)).strip()
+        elif isinstance(kaynak, dict):
+            pass
+    if isinstance(veri.get("message"), str) and veri["message"]:
+        return veri["message"]
+    return ""
+
+
+def _lisans_coz(yanit):
+    ham = yanit.content or b""
+    if not ham:
+        return None, "boş yanıt"
+    tur = (yanit.headers.get("Content-Type") or "").lower()
+    if "json" in tur or ham[:1] in (b"{", b"["):
+        try:
+            veri = yanit.json()
+        except Exception:
+            return None, (yanit.text or "")[:300]
+        if isinstance(veri, dict):
+            hata = _lisans_hata(veri)
+            if hata:
+                return None, hata
+            for yol in (
+                ("widevine2License", "license"),
+                ("playReadyLicense", "encodedLicenseResponse"),
+                ("license",),
+            ):
+                dugum = veri
+                for anahtar in yol:
+                    if isinstance(dugum, dict) and anahtar in dugum:
+                        dugum = dugum[anahtar]
+                    else:
+                        dugum = None
+                        break
+                if isinstance(dugum, str) and dugum:
+                    try:
+                        return base64.b64decode(dugum), ""
+                    except Exception:
+                        continue
+            return None, json.dumps(veri, ensure_ascii=False)[:300]
+    return ham, ""
+
+
 def _lisans_istek(argumanlar, adres, meydan, meydan_b64, tid):
-    # Host, gövde biçimi ve referer sırayla denenir
-    temel = basliklar(argumanlar, json_istegi=False)
-    temel["Accept"] = "*/*"
+    # Gerçek oynatıcının isteği: form gövdesi, müşteri kimliği URL'de
+    temel = basliklar(argumanlar, json_istegi=True)
+    temel["Accept"] = "application/json, text/plain, */*"
     temel["Accept-Encoding"] = "identity"
     temel["Connection"] = "close"
+    temel["Referer"] = "%s/detail/%s" % (WEB, tid)
 
-    detay_referer = dict(temel, **{"Referer": "%s/detail/%s" % (WEB, tid)})
+    konak = adres.split("/")[2]
+    adresler = []
+    for yedek in [konak] + [k.split("//")[1] for k in ATV]:
+        temel_adres = adres.replace(konak, yedek, 1)
+        adresler.append(temel_adres)
+        if "/playback/drm/" in temel_adres:
+            adresler.append(
+                temel_adres.replace("/playback/drm/", "/playback/drm-vod/").replace(
+                    "desiredResources=PlayReadyLicense", "desiredResources=Widevine2License"
+                )
+            )
 
-    adresler = [adres]
-    for konak in ATV:
-        if konak not in adres:
-            adresler.append(adres.replace(adres.split("/")[2], konak.split("//")[1], 1))
-
-    denemeler = [
-        ("ham", dict(temel, **{"Content-Type": "application/octet-stream"}), meydan),
-        ("ham-detay", dict(detay_referer, **{"Content-Type": "application/octet-stream"}), meydan),
+    govdeler = [
         (
             "form",
-            dict(temel, **{"Content-Type": "application/x-www-form-urlencoded"}),
-            {"widevine2Challenge": meydan_b64, "includeHdcpTestKeyInLicense": "true"},
+            {
+                "widevine2Challenge": meydan_b64,
+                "playReadyChallenge": meydan_b64,
+                "includeHdcpTestKeyInLicense": "true",
+            },
+            "application/x-www-form-urlencoded",
         ),
-        ("b64", dict(temel, **{"Content-Type": "application/octet-stream"}), meydan_b64.encode()),
+        ("ham", meydan, "application/octet-stream"),
     ]
 
     son = "yanıt yok"
-    for sira, adres_dene in enumerate(adresler):
-        for ad, bas, govde in denemeler:
-            etiket = ad if sira == 0 else "%d-%s" % (sira, ad)
-            for _ in range(2):
-                try:
-                    yanit = requests.post(adres_dene, data=govde, headers=bas, timeout=ZAMAN_ASIMI)
-                except Exception as hata:
-                    son = "%s: %s" % (etiket, hata.__class__.__name__)
-                    time.sleep(1)
-                    continue
-                if yanit.status_code == 200 and yanit.content:
-                    return yanit.content
-                govde_metni = (yanit.text or "").strip().replace("\n", " ")[:400]
-                son = "%s: kod %s %s" % (etiket, yanit.status_code, govde_metni)
-                if yanit.status_code in (400, 403):
-                    break
+    for adres_dene in adresler:
+        for etiket, govde, icerik in govdeler:
+            bas = dict(temel, **{"Content-Type": icerik})
+            try:
+                yanit = requests.post(adres_dene, data=govde, headers=bas, timeout=ZAMAN_ASIMI)
+            except Exception as hata:
+                son = "%s: %s" % (etiket, hata.__class__.__name__)
+                continue
+            lisans, hata = _lisans_coz(yanit)
+            if lisans:
+                return lisans
+            son = "%s: kod %s %s" % (etiket, yanit.status_code, hata)
     raise RuntimeError(son)
 
 
@@ -1010,14 +1234,13 @@ def _lisans(yazici, argumanlar):
 
     try:
         from pywidevine.cdm import Cdm as WidevineCdm
-        from pywidevine.device import Device
         from pywidevine.pssh import PSSH
     except Exception as hata:
         olay(yazici, "hata", mesaj="pywidevine yüklenemedi: %s" % hata)
         return
 
     def dene(pssh_deger, lisans_adresi, tid):
-        cihaz = Device.load(cdm_yolu)
+        cihaz, _ = _cihaz_yukle(cdm_yolu)
         cdm = WidevineCdm.from_device(cihaz)
         oturum = cdm.open()
         try:
