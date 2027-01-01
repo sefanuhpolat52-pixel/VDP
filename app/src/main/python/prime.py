@@ -35,7 +35,6 @@ _musteri_bellek = ""
 WIDEVINE_SISTEM = bytes.fromhex("edef8ba979d64acea3c827dcd51d21ed")
 
 # Amazon'un prod Widevine servis sertifikası (provider: amazon.com-prod)
-# Gerçek Chrome oynatıcısı meydanı bununla şifreler; lisans sunucusu bekler.
 AMAZON_SERTIFIKA = (
     "CAUSwgUKvAIIAxIQCuQRtZRasVgFt7DIvVtVHBi17OSpBSKOAjCCAQoCggEBAKU2UrYVOSDlcXajWhpEgGhqGraJtFdUPgu6plJGy9ViaRn5mhyXON5PXm"
     "w1krQdi0SLxf00FfIgnYFLpDfvNeItGn9rcx0RNPwP39PW7aW0Fbqi6VCaKWlR24kRpd7NQ4woyMXr7xlBWPwPNxK4xmR/6UuvKyYWEkroyeIjWHAqgCjC"
@@ -48,8 +47,6 @@ AMAZON_SERTIFIKA = (
     "8Swf"
 )
 
-# Eski CDM blobları eski sürüm ve Android kimliği taşır; Amazon web ucuna
-# Chrome gibi görünmesi gerekir. Sadece token dışındaki alanlar değişir.
 YENI_KIMLIK = {
     "company_name": "Google",
     "model_name": "Chrome",
@@ -831,7 +828,6 @@ def _init_adresi(metin, taban):
 
 
 def _pssh_kur(kid_hex, icerik):
-    # WidevinePsshData alanları: 1 = algorithm, 2 = key_id, 3 = provider, 4 = content_id
     kid = bytes.fromhex(kid_hex)
     ic = hashlib.sha1((icerik or kid_hex).encode()).digest()[:16]
     veri = b"\x08\x01" + b"\x12\x10" + kid + b"\x1a\x06amazon" + b"\x22\x10" + ic
@@ -880,7 +876,6 @@ def _pssh_bul(metin, mpd, argumanlar, kidler, tid):
 
 
 def kaynak_coz(argumanlar, kimlik, tur="", hd=False):
-    """Kotlin ve indirme hattı için ortak kaynak çözücü."""
     zarf, tid = _zarf(argumanlar, kimlik)
     if not zarf:
         raise RuntimeError("Oynatma zarfı bulunamadı (kimlik: %s)" % kimlik)
@@ -942,11 +937,16 @@ def _kaynak(yazici, argumanlar):
 
 # ---- CDM ----
 
-def _cihaz_yukle(yol):
+def _cihaz_yukle(yol, kip="chrome"):
+    # kip: chrome = Chrome kimliği ve VMP'siz, chrome-vmp = VMP korunur,
+    # ham = blob olduğu gibi
     from pywidevine.device import Device
 
     cihaz = Device.load(yol)
     gunluk = {"tur": str(getattr(cihaz, "type", "") or "")}
+    if kip == "ham":
+        return cihaz, gunluk
+
     try:
         from pywidevine.license_protocol_pb2 import ClientIdentification
 
@@ -977,6 +977,16 @@ def _cihaz_yukle(yol):
                 mevcut.value = deger
                 degisti = True
 
+        # Chrome kimliğinde VMP bulunmaz; Android VMP'si tutarsızlık yaratır
+        if kip == "chrome":
+            if bytes(kimlik.vmp_data or b""):
+                kimlik.vmp_data = b""
+                degisti = True
+            try:
+                cihaz.vmp = None
+            except Exception:
+                pass
+
         if degisti:
             cihaz.client_id = kimlik.SerializeToString()
             gunluk["yamalandi"] = True
@@ -986,8 +996,19 @@ def _cihaz_yukle(yol):
 
 
 def _ozel_anahtar(cihaz):
-    # pywidevine sürümleri arasında private_key bazen sarmalayıcı nesnedir
     anahtar = getattr(cihaz, "private_key", None)
+    if isinstance(anahtar, (bytes, str)):
+        try:
+            from cryptography.hazmat.primitives import serialization
+            ham = anahtar.encode() if isinstance(anahtar, str) else anahtar
+            return serialization.load_pem_private_key(ham, None)
+        except Exception:
+            try:
+                from cryptography.hazmat.primitives import serialization
+                ham = anahtar.encode() if isinstance(anahtar, str) else anahtar
+                return serialization.load_der_private_key(ham, None)
+            except Exception:
+                return None
     for _ in range(3):
         if anahtar is None:
             return None
@@ -998,7 +1019,6 @@ def _ozel_anahtar(cihaz):
 
 
 def _anahtar_uyumu(cihaz):
-    # Özel anahtarın modülüsü client_id'nin içinde geçiyor mu?
     try:
         anahtar = _ozel_anahtar(cihaz)
         if anahtar is None:
@@ -1063,7 +1083,7 @@ def _cdm_saglik(yazici, argumanlar):
         return
 
     try:
-        cihaz, gunluk = _cihaz_yukle(cdm_yolu)
+        cihaz, gunluk = _cihaz_yukle(cdm_yolu, "chrome")
     except Exception as hata:
         olay(yazici, "hata", mesaj="CDM yüklenemedi: %s" % hata)
         return
@@ -1163,15 +1183,18 @@ def _cdm_saglik(yazici, argumanlar):
 # ---- lisans ----
 
 def _lisans_hata(veri):
-    for anahtar in ("errorsByResource", "error"):
+    for anahtar in ("errorsByResource", "error", "globalError"):
         kaynak = veri.get(anahtar)
         if isinstance(kaynak, dict):
             for dugum in kaynak.values():
                 if isinstance(dugum, dict):
-                    kod = dugum.get("errorCode") or dugum.get("type") or ""
+                    kod = dugum.get("errorCode") or dugum.get("type") or dugum.get("code") or ""
                     mesaj = dugum.get("message") or ""
                     if kod or mesaj:
                         return ("%s %s" % (kod, mesaj)).strip()
+            kod = kaynak.get("code") or kaynak.get("type") or ""
+            if kod:
+                return str(kod)
     if isinstance(veri.get("message"), str) and veri["message"]:
         return veri["message"]
     return ""
@@ -1248,9 +1271,6 @@ def _lisans_adresleri(argumanlar, tid, musteri, hd, zarf):
         ("drm-wv", "/playback/drm/GetWidevineLicense", "Widevine2License", True, "Windows", True),
         ("drm-vod", "/playback/drm-vod/GetWidevineLicense", "Widevine2License", True, "Windows", True),
         ("prs-wv", "/playback/prs/GetVodPlaybackResources", "Widevine2License", True, "Windows", True),
-        ("cdp-wv", "/cdp/catalog/GetPlaybackResources", "Widevine2License", False, "Linux", False),
-        ("cdp-gasc", "/cdp/catalog/GetPlaybackResources", "Widevine2License", True, "Windows", False),
-        ("drm-pr", "/playback/drm/GetWidevineLicense", "PlayReadyLicense", True, "Windows", True),
     ]
     sonuc = []
     for etiket, yol, kaynak, gasc, os_adi, baslik in plan:
@@ -1314,19 +1334,27 @@ def _lisans(yazici, argumanlar):
     if not musteri:
         musteri = _musteri_getir(argumanlar, kimlik)
 
+    # Kotlin zarfı taşımıyor; gerekiyorsa burada türetilir
+    zarf = argumanlar.get("zarf") or ""
+    if not zarf and kimlik:
+        try:
+            zarf, _ = _zarf(argumanlar, kimlik)
+        except Exception:
+            zarf = ""
+
     uyum = None
     try:
-        kontrol, _ = _cihaz_yukle(cdm_yolu)
+        kontrol, _ = _cihaz_yukle(cdm_yolu, "chrome")
         uyum = _anahtar_uyumu(kontrol)
     except Exception:
         pass
 
-    def dene(kaynak, tid):
+    def dene(kaynak, tid, kip):
         adresler = _lisans_adresleri(
             argumanlar, tid or kimlik, kaynak.get("musteri") or "",
             kaynak.get("hd"), kaynak.get("zarf") or "",
         )
-        cihaz, _ = _cihaz_yukle(cdm_yolu)
+        cihaz, _ = _cihaz_yukle(cdm_yolu, kip)
         cdm = WidevineCdm.from_device(cihaz)
         oturum = cdm.open()
         try:
@@ -1358,34 +1386,39 @@ def _lisans(yazici, argumanlar):
         "pssh": pssh,
         "musteri": musteri,
         "hd": (argumanlar.get("hd") or "0") == "1",
-        "zarf": argumanlar.get("zarf") or "",
+        "zarf": zarf,
     }
     kim = "pssh=%s(%d) · musteri=%s · zarf=%d · uyum=%s" % (
-        pssh_kaynak, len(pssh), "var" if musteri else "yok", len(mevcut["zarf"]),
+        pssh_kaynak, len(pssh), "var" if musteri else "yok", len(zarf),
         {True: "evet", False: "HAYIR", None: "bilinmiyor"}[uyum],
     )
 
-    try:
-        anahtarlar = dene(mevcut, argumanlar.get("baslik") or kimlik)
-    except Exception as hata:
-        anahtarlar = []
-        son = "%s · %s" % (kim, hata)
-        if kimlik:
-            try:
-                yeni = kaynak_coz(argumanlar, kimlik, "", False)
-                anahtarlar = dene(yeni, yeni.get("baslik") or kimlik)
-                if anahtarlar:
-                    olay(yazici, "bitti", veri={
-                        "anahtarlar": anahtarlar,
-                        "kidler": [a["kid"] for a in anahtarlar],
-                        "kaynak": yeni,
-                    })
-                    return
-            except Exception as hata2:
-                son = "%s · SD: %s" % (son, hata2)
-        if not anahtarlar:
-            olay(yazici, "hata", mesaj="Lisans çözülemedi: %s" % son)
-            return
+    son = ""
+    anahtarlar = []
+    for kip in ("chrome", "chrome-vmp", "ham"):
+        try:
+            anahtarlar = dene(mevcut, argumanlar.get("baslik") or kimlik, kip)
+            if anahtarlar:
+                break
+        except Exception as hata:
+            son = "%s · %s: %s" % (kim, kip, hata)
+
+    if not anahtarlar and kimlik:
+        try:
+            yeni = kaynak_coz(argumanlar, kimlik, "", False)
+            for kip in ("chrome", "chrome-vmp"):
+                try:
+                    anahtarlar = dene(yeni, yeni.get("baslik") or kimlik, kip)
+                    if anahtarlar:
+                        break
+                except Exception as hata2:
+                    son = "%s · SD %s: %s" % (kim, kip, hata2)
+        except Exception as hata2:
+            son = "%s · SD: %s" % (son, hata2)
+
+    if not anahtarlar:
+        olay(yazici, "hata", mesaj="Lisans çözülemedi: %s" % (son or kim))
+        return
 
     olay(yazici, "bitti", veri={
         "anahtarlar": anahtarlar,
