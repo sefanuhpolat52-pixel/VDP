@@ -835,16 +835,25 @@ def _init_adresi(metin, taban):
 
 
 def _pssh_kur(kid_hex, icerik):
-    # Amazon pssh'si provider ve içerik kimliği taşır; KID tek başına yetmez
+    # WidevinePsshData alanları: 2 = key_id, 3 = provider, 4 = content_id
+    # Alan numaraları yanlış yazılırsa pssh ayrışır ama key_id boş kalır ve
+    # lisans sunucusu meydanı "Invalid" diye reddeder.
     kid = bytes.fromhex(kid_hex)
     ic = hashlib.sha1((icerik or kid_hex).encode()).digest()[:16]
-    veri = b"\x0a\x06amazon" + b"\x12\x10" + ic + b"\x22\x10" + kid
+    veri = b"\x12\x10" + kid + b"\x1a\x06amazon" + b"\x22\x10" + ic
     boy = 4 + 4 + 16 + 4 + len(veri)
     kutu = (
         boy.to_bytes(4, "big") + b"pssh" + b"\x00\x00\x00\x00"
         + WIDEVINE_SISTEM + len(veri).to_bytes(4, "big") + veri
     )
     return base64.b64encode(kutu).decode()
+
+
+def _pssh_anahtar_sayisi(pssh_degeri, PSSH):
+    try:
+        return len(PSSH(pssh_degeri).key_ids)
+    except Exception:
+        return 0
 
 
 def _pssh_bul(metin, mpd, argumanlar, kidler, tid):
@@ -970,16 +979,51 @@ def _cihaz_yukle(yol):
     return cihaz, gunluk
 
 
-def _anahtar_uyumu(cihaz):
-    # client_id'deki açık anahtar ile özel anahtar aynı çiftten mi
+def _genel_modul(cihaz):
+    # client_id token'ındaki açık anahtarın modülüsü, biçim ne olursa olsun
     try:
-        from pywidevine.license_protocol_pb2 import ClientIdentification
+        from pywidevine.license_protocol_pb2 import (
+            ClientIdentification, DeviceCertificate, RSAPublicKey, SignedMessage,
+        )
+    except Exception:
+        return b""
 
+    try:
         kimlik = ClientIdentification()
         kimlik.ParseFromString(cihaz.client_id)
-        genel = kimlik.token.certificate.public_key
-        if not genel:
-            return None
+        ham = bytes(kimlik.token.certificate)
+    except Exception:
+        return b""
+    if not ham:
+        return b""
+
+    try:
+        anahtar = RSAPublicKey()
+        anahtar.ParseFromString(ham)
+        if anahtar.public_key:
+            return bytes(anahtar.public_key)
+    except Exception:
+        pass
+
+    try:
+        mesaj = SignedMessage()
+        mesaj.ParseFromString(ham)
+        sertifika = DeviceCertificate()
+        sertifika.ParseFromString(mesaj.msg)
+        if sertifika.public_key.public_key:
+            return bytes(sertifika.public_key.public_key)
+    except Exception:
+        pass
+
+    return b""
+
+
+def _anahtar_uyumu(cihaz):
+    # client_id'deki açık anahtar ile özel anahtar aynı çiftten mi
+    genel = _genel_modul(cihaz)
+    if not genel:
+        return None
+    try:
         ozel = cihaz.private_key.public_key().public_numbers()
         n = ozel.n.to_bytes((ozel.n.bit_length() + 7) // 8, "big")
         return n == genel
@@ -1028,7 +1072,7 @@ def _meydan_gecerli(meydan):
 # ---- sertifika sağlığı ----
 
 def _cdm_saglik(yazici, argumanlar):
-    # 1) yerel anahtar çifti denetimi, 2) Widevine test sunucusu
+    # 1) PSSH kurulumu, 2) yerel anahtar çifti denetimi, 3) Widevine test sunucusu
     cdm_yolu = argumanlar.get("cdm") or ""
     if not cdm_yolu:
         olay(yazici, "hata", mesaj="CDM yolu yok")
@@ -1053,6 +1097,12 @@ def _cdm_saglik(yazici, argumanlar):
 
     kid = "".join(random.choice("0123456789abcdef") for _ in range(32))
     pssh = _pssh_kur(kid, "vdp-saglik")
+
+    anahtar_sayisi = 0
+    try:
+        anahtar_sayisi = len(PSSH(pssh).key_ids)
+    except Exception as hata:
+        gunluk["pssh_hatasi"] = str(hata)
 
     duz = None
     gizli = None
@@ -1084,36 +1134,56 @@ def _cdm_saglik(yazici, argumanlar):
         "duzey": duzey,
         "vmp": vmp,
         "kimlik": gunluk,
+        "anahtar": anahtar_sayisi,
+        "pssh": pssh,
         "duz": bool(duz) and _meydan_gecerli(duz),
         "gizli": bool(gizli) and _meydan_gecerli(gizli),
         "kod": 0,
+        "boyut": 0,
         "metin": "",
     }
 
-    if not duz or not _meydan_gecerli(duz):
-        olay(yazici, "hata", mesaj="Meydan üretilemedi ya da ayrıştırılamadı", veri=sonuc)
-        return
-
-    try:
-        yanit = requests.post(
-            TEST_LISANS,
-            data=duz,
-            headers={"Content-Type": "application/octet-stream", "Accept": "*/*"},
-            timeout=ZAMAN_ASIMI,
-        )
-        sonuc["kod"] = yanit.status_code
-        sonuc["metin"] = (yanit.text or "")[:200]
-    except Exception as hata:
-        sonuc["metin"] = "Test sunucusuna ulaşılamadı: %s" % hata
-
-    if uyum is False:
-        sonuc["yorum"] = "Anahtar çifti uyumsuz: blob bozuk, yeni CDM gerekir"
-    elif sonuc["kod"] == 200:
-        sonuc["yorum"] = "Sertifika sağlam"
-    elif sonuc["kod"] == 0:
-        sonuc["yorum"] = "Test sunucusuna ulaşılamadı"
+    if anahtar_sayisi < 1:
+        sonuc["yorum"] = "PSSH'te key_id yok"
+    elif not sonuc["duz"]:
+        sonuc["yorum"] = "Meydan üretilemedi"
+    elif uyum is False:
+        sonuc["yorum"] = "Anahtar çifti uyumsuz, blob bozuk"
     else:
-        sonuc["yorum"] = "Test sunucusu reddetti"
+        sonuc["yorum"] = ""
+
+    if sonuc["duz"] and not sonuc["yorum"]:
+        try:
+            yanit = requests.post(
+                TEST_LISANS,
+                data=duz,
+                headers={"Content-Type": "application/octet-stream", "Accept": "*/*"},
+                timeout=ZAMAN_ASIMI,
+            )
+            sonuc["kod"] = yanit.status_code
+            sonuc["boyut"] = len(yanit.content or b"")
+            sonuc["metin"] = (yanit.text or "").replace("\n", " ")[:160]
+        except Exception as hata:
+            sonuc["metin"] = "Test sunucusuna ulaşılamadı: %s" % hata
+
+    if not sonuc["yorum"]:
+        if sonuc["kod"] == 200:
+            sonuc["yorum"] = "Sertifika sağlam"
+        elif sonuc["kod"] == 0:
+            sonuc["yorum"] = "Test sunucusuna ulaşılamadı"
+        else:
+            sonuc["yorum"] = "Test sunucusu reddetti"
+
+    ozet = [
+        sonuc["yorum"],
+        "anahtar %d" % anahtar_sayisi,
+        "uyum %s" % {True: "evet", False: "HAYIR", None: "bilinmiyor"}[uyum],
+        "gizli %s" % ("ok" if sonuc["gizli"] else "yok"),
+        "düz %s" % ("ok" if sonuc["duz"] else "yok"),
+        "düzey %s" % duzey,
+        "vmp %s" % ("var" if vmp else "yok"),
+    ]
+    sonuc["metin"] = " | ".join(ozet) + (" · " + sonuc["metin"] if sonuc["metin"] else "")
 
     olay(yazici, "bitti", veri=sonuc)
 
@@ -1130,8 +1200,6 @@ def _lisans_hata(veri):
                     mesaj = dugum.get("message") or ""
                     if kod or mesaj:
                         return ("%s %s" % (kod, mesaj)).strip()
-        elif isinstance(kaynak, dict):
-            pass
     if isinstance(veri.get("message"), str) and veri["message"]:
         return veri["message"]
     return ""
@@ -1238,6 +1306,13 @@ def _lisans(yazici, argumanlar):
     except Exception as hata:
         olay(yazici, "hata", mesaj="pywidevine yüklenemedi: %s" % hata)
         return
+
+    # Eski hat bozuk PSSH üretiyordu; key_id yoksa KID'den yeniden kurulur
+    if _pssh_anahtar_sayisi(pssh, PSSH) == 0:
+        kidler = [k for k in (argumanlar.get("kidler") or "").split(",") if k]
+        if kidler:
+            pssh = _pssh_kur(kidler[0], argumanlar.get("baslik") or kimlik)
+            pssh_kaynak = "kuruldu-yeniden"
 
     def dene(pssh_deger, lisans_adresi, tid):
         cihaz, _ = _cihaz_yukle(cdm_yolu)
