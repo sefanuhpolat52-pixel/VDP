@@ -1,5 +1,5 @@
 # Bölüm indirme hattı: kaynak tazeleme, segment indirme, çözme ve mkv muxing
-# Kaynak her indirmede yeniden çözülür; MPD ve lisans adresleri bayatlamaz
+# Lisans planı prime.py'de tek yerde durur, burada yalnızca sürülür
 import base64
 import json
 import math
@@ -198,33 +198,57 @@ def _coz(metin, mpd_adresi):
     return kanallar, sure, sifreli
 
 
-def _anahtarlar(pssh, lisans, cdm_yolu, basliklar):
+def _anahtarlar(argumanlar, kaynak):
+    # Lisans planı prime.py'de tek yerde durur, burada yalnızca sürülür
     from pywidevine.cdm import Cdm as WidevineCdm
-    from pywidevine.device import Device
     from pywidevine.pssh import PSSH
 
-    cihaz = Device.load(cdm_yolu)
-    cdm = WidevineCdm.from_device(cihaz)
-    oturum = cdm.open()
-    try:
-        meydan = cdm.get_license_challenge(oturum, PSSH(pssh))
-        baslik = dict(basliklar)
-        baslik["Content-Type"] = "application/octet-stream"
-        yanit = requests.post(lisans, data=meydan, headers=baslik, timeout=ZAMAN_ASIMI)
-        if yanit.status_code != 200:
-            raise RuntimeError("Lisans reddedildi (kod %s)" % yanit.status_code)
-        cdm.parse_license(oturum, base64.b64encode(yanit.content).decode())
-        sonuc = {}
-        for anahtar in cdm.get_keys(oturum):
-            if anahtar.type == "SIGNING":
-                continue
-            sonuc[anahtar.kid.hex] = anahtar.key.hex()
-        return sonuc
-    finally:
+    cdm_yolu = argumanlar.get("cdm") or ""
+    pssh = kaynak.get("pssh") or ""
+    tid = kaynak.get("baslik") or argumanlar.get("kimlik") or ""
+    if not pssh or not cdm_yolu:
+        raise RuntimeError("PSSH ya da CDM yolu eksik")
+
+    kayit = []
+    for kip in ("chrome", "ham"):
         try:
-            cdm.close(oturum)
-        except Exception:
-            pass
+            cihaz, _ = prime._cihaz_yukle(cdm_yolu, kip)
+        except Exception as hata:
+            kayit.append("%s: %s" % (kip, hata))
+            continue
+        for gizli in (True, False):
+            cdm = WidevineCdm.from_device(cihaz)
+            oturum = cdm.open()
+            try:
+                meydan = prime._meydan(cdm, oturum, pssh, PSSH, gizli)
+                if not prime._meydan_gecerli(meydan):
+                    kayit.append("%s: meydan bozuk" % kip)
+                    continue
+                adresler = prime._lisans_adresleri(
+                    argumanlar, tid, kaynak.get("musteri") or "", kaynak.get("hd")
+                )
+                ham = prime._lisans_istek(
+                    argumanlar, adresler, meydan, base64.b64encode(meydan).decode(),
+                    tid, kaynak.get("zarf") or "", kayit,
+                )
+                if not ham:
+                    continue
+                cdm.parse_license(oturum, base64.b64encode(ham).decode())
+                sonuc = {}
+                for anahtar in cdm.get_keys(oturum):
+                    if anahtar.type == "SIGNING":
+                        continue
+                    sonuc[anahtar.kid.hex] = anahtar.key.hex()
+                if sonuc:
+                    return sonuc
+            except Exception as hata:
+                kayit.append("%s: %s" % (kip, hata))
+            finally:
+                try:
+                    cdm.close(oturum)
+                except Exception:
+                    pass
+    raise RuntimeError("Lisans çözülemedi: %s" % " · ".join(kayit[-6:]))
 
 
 def _parca_indir(oturum, adres, hedef, basliklar, bayrak, kilit, sayac):
@@ -266,8 +290,9 @@ def _ffmpeg(ffmpeg_yolu, argumanlar):
     return islem.returncode, (islem.stdout or b"").decode("utf-8", "replace")[-2000:]
 
 
-def _birlestir(ffmpeg_yolu, parcalar, cikti, anahtar):
+def _birlestir(ffmpeg_yolu, parcalar, cikti, anahtarlar):
     # Parçalar tek dosyada birleştirilir; çözme mp4 demuxer'ında yapılır
+    # Çift anahtar şeması için bütün anahtarlar verilir, ffmpeg KID'e göre eşler
     ham = cikti + ".ham"
     try:
         with open(ham, "wb") as hedef:
@@ -282,7 +307,7 @@ def _birlestir(ffmpeg_yolu, parcalar, cikti, anahtar):
         "-allowed_extensions", "ALL",
         "-protocol_whitelist", "file,crypto,data",
     ]
-    if anahtar:
+    for anahtar in anahtarlar:
         argumanlar += ["-decryption_key", anahtar]
     argumanlar += ["-i", ham, "-c", "copy", "-f", "mp4", cikti]
 
@@ -324,27 +349,49 @@ def _altyazi(ffmpeg_yolu, kaynak, hedef):
 
 
 def _kaynak_tazele(argumanlar, basliklar):
-    # MPD ve lisans her zaman yeniden çözülür; altyazı URL'leri de buradan gelir
+    # MPD ve lisans her zaman yeniden çözülür; tazeleme patlarsa kayıttaki değerlere düşülür
     kimlik = argumanlar.get("kimlik") or ""
+    hd = (argumanlar.get("hd") or "0") == "1"
     if not kimlik:
         return {
             "mpd": argumanlar.get("mpd") or "",
             "lisans": argumanlar.get("lisans") or "",
             "pssh": argumanlar.get("pssh") or "",
             "altyazilar": [],
+            "sesler": [],
+            "musteri": "",
+            "zarf": "",
+            "kidler": "",
+            "hd": hd,
+            "baslik": kimlik,
         }
-    hd = (argumanlar.get("hd") or "0") == "1"
-    cozulen = prime.kaynak_coz(
-        {
-            "cerez": argumanlar.get("cerez") or "",
-            "ua": argumanlar.get("ua") or "",
-            "cihaz": argumanlar.get("cihaz") or "",
-        },
-        kimlik,
-        argumanlar.get("tur") or "",
-        hd,
-    )
-    return cozulen
+    try:
+        return prime.kaynak_coz(
+            {
+                "cerez": argumanlar.get("cerez") or "",
+                "ua": argumanlar.get("ua") or "",
+                "cihaz": argumanlar.get("cihaz") or "",
+                "tur": argumanlar.get("tur") or "",
+            },
+            kimlik,
+            argumanlar.get("tur") or "",
+            hd,
+        )
+    except Exception:
+        if not (argumanlar.get("mpd") and argumanlar.get("pssh")):
+            raise
+        return {
+            "mpd": argumanlar.get("mpd") or "",
+            "lisans": argumanlar.get("lisans") or "",
+            "pssh": argumanlar.get("pssh") or "",
+            "sesler": [],
+            "altyazilar": [],
+            "musteri": "",
+            "zarf": "",
+            "kidler": "",
+            "hd": hd,
+            "baslik": kimlik,
+        }
 
 
 def indir(yazici, bayrak, argumanlar):
@@ -424,7 +471,7 @@ def indir(yazici, bayrak, argumanlar):
             olay(yazici, "hata", mesaj="Şifreli içerik ama lisans bilgisi eksik")
             return
         try:
-            anahtar_haritasi = _anahtarlar(pssh, lisans, cdm_yolu, basliklar)
+            anahtar_haritasi = _anahtarlar(argumanlar, kaynak)
         except Exception as hata:
             olay(yazici, "hata", mesaj="Lisans alınamadı: %s" % hata)
             return
@@ -488,7 +535,9 @@ def indir(yazici, bayrak, argumanlar):
             olay(yazici, "hata", mesaj="Parçanın anahtarı yok (kid: %s)" % (kanal["kid"] or "-"))
             return
         cikti = os.path.join(gecici, "c%d.mp4" % sira)
-        tamam, metin = _birlestir(ffmpeg_yolu, kanal["yerel"], cikti, anahtar)
+        tamam, metin = _birlestir(
+            ffmpeg_yolu, kanal["yerel"], cikti, list(anahtar_haritasi.values())
+        )
         if not tamam:
             olay(yazici, "hata", mesaj="Çözme başarısız (parça %d): %s" % (sira, metin[-300:]))
             return
