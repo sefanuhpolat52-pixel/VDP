@@ -2,7 +2,7 @@ package com.vdp.app.data.prime
 
 import org.json.JSONObject
 
-// Katalogdaki tek bir başlık
+// Katalogda listelenen başlık
 data class PrimeBaslik(
     val kimlik: String,
     val ad: String,
@@ -11,13 +11,20 @@ data class PrimeBaslik(
     val tur: String
 )
 
-// Ana sayfadaki bir raf
+// Ana sayfa rafı
 data class PrimeRaf(
     val ad: String,
     val ogeler: List<PrimeBaslik>
 )
 
-// Dizi bölümü
+// Sezon
+data class PrimeSezon(
+    val no: Int,
+    val kimlik: String,
+    val ad: String
+)
+
+// Bölüm
 data class PrimeBolum(
     val kimlik: String,
     val sezon: Int,
@@ -26,14 +33,21 @@ data class PrimeBolum(
     val sure: String
 )
 
-// Dizinin bir sezonu
-data class PrimeSezon(
-    val no: Int,
-    val kimlik: String,
+// Ses kanalı
+data class PrimeSes(
+    val id: String,
+    val dil: String,
     val ad: String
 )
 
-// Başlık detayı
+// Altyazı
+data class PrimeAltyazi(
+    val dil: String,
+    val ad: String,
+    val url: String
+)
+
+// Detay sayfası verisi
 data class PrimeDetay(
     val baslik: PrimeBaslik,
     val ozet: String,
@@ -41,31 +55,20 @@ data class PrimeDetay(
     val bolumler: List<PrimeBolum>
 )
 
-// Ses seçeneği
-data class PrimeSes(
-    val id: String,
-    val dil: String,
-    val ad: String
-)
-
-// Altyazı seçeneği
-data class PrimeAltyazi(
-    val dil: String,
-    val ad: String,
-    val url: String
-)
-
-// Oynatma ve indirme kaynağı
+// Çözülen oynatma kaynağı
 data class PrimeKaynak(
     val mpd: String,
     val lisans: String,
     val pssh: String,
     val sesler: List<PrimeSes>,
-    val altyazilar: List<PrimeAltyazi>
+    val altyazilar: List<PrimeAltyazi>,
+    // PSSH'nin nereden geldiği: manifest, init, kuruldu
+    val psshKaynak: String = ""
 )
 
-// JSON'dan başlık okur
-internal fun JSONObject.baslikOku(): PrimeBaslik? {
+// ---- JSON okuma ----
+
+fun JSONObject.baslikOku(): PrimeBaslik? {
     val kimlik = optString("kimlik")
     val ad = optString("ad")
     if (kimlik.isBlank() || ad.isBlank()) return null
@@ -78,58 +81,57 @@ internal fun JSONObject.baslikOku(): PrimeBaslik? {
     )
 }
 
-// JSON'dan raf okur
-internal fun JSONObject.rafOku(): PrimeRaf? {
+fun JSONObject.rafOku(): PrimeRaf? {
     val ad = optString("ad").ifBlank { "Öne çıkanlar" }
     val dizi = optJSONArray("ogeler") ?: return null
-    val ogeler = (0 until dizi.length()).mapNotNull { dizi.optJSONObject(it)?.baslikOku() }
+    val ogeler = mutableListOf<PrimeBaslik>()
+    for (i in 0 until dizi.length()) {
+        val oge = dizi.optJSONObject(i)?.baslikOku() ?: continue
+        ogeler.add(oge)
+    }
     if (ogeler.isEmpty()) return null
-    return PrimeRaf(ad = ad, ogeler = ogeler)
+    return PrimeRaf(ad, ogeler)
 }
 
-// JSON'dan bölüm okur
-internal fun JSONObject.bolumOku(): PrimeBolum? {
+fun JSONObject.sezonOku(): PrimeSezon? {
+    val no = optInt("no", 0)
+    if (no <= 0) return null
+    return PrimeSezon(
+        no = no,
+        kimlik = optString("kimlik"),
+        ad = optString("ad").ifBlank { "Sezon $no" }
+    )
+}
+
+fun JSONObject.bolumOku(): PrimeBolum? {
     val kimlik = optString("kimlik")
-    if (kimlik.isBlank()) return null
-    val numara = optInt("no", 0)
+    val no = optInt("no", 0)
+    if (kimlik.isBlank() || no <= 0) return null
     return PrimeBolum(
         kimlik = kimlik,
         sezon = optInt("sezon", 1),
-        no = numara,
-        ad = optString("ad").ifBlank { "Bölüm $numara" },
+        no = no,
+        ad = optString("ad").ifBlank { "Bölüm $no" },
         sure = optString("sure")
     )
 }
 
-// JSON'dan sezon okur
-internal fun JSONObject.sezonOku(): PrimeSezon? {
-    val numara = optInt("no", 0)
-    if (numara <= 0) return null
-    return PrimeSezon(
-        no = numara,
-        kimlik = optString("kimlik"),
-        ad = optString("ad").ifBlank { "Sezon $numara" }
-    )
-}
-
-// JSON'dan ses okur
-internal fun JSONObject.sesOku(): PrimeSes {
-    val dil = optString("dil")
+fun JSONObject.sesOku(): PrimeSes? {
+    val id = optString("id")
+    if (id.isBlank()) return null
     return PrimeSes(
-        id = optString("id"),
-        dil = dil,
-        ad = optString("ad").ifBlank { dil.ifBlank { "Ses" } }
+        id = id,
+        dil = optString("dil"),
+        ad = optString("ad").ifBlank { optString("dil") }
     )
 }
 
-// JSON'dan altyazı okur
-internal fun JSONObject.altyaziOku(): PrimeAltyazi? {
-    val url = optString("url")
-    if (url.isBlank()) return null
+fun JSONObject.altyaziOku(): PrimeAltyazi? {
     val dil = optString("dil")
+    if (dil.isBlank()) return null
     return PrimeAltyazi(
         dil = dil,
-        ad = optString("ad").ifBlank { dil.ifBlank { "Altyazı" } },
-        url = url
+        ad = optString("ad").ifBlank { dil },
+        url = optString("url")
     )
 }
