@@ -44,7 +44,29 @@ jobs:
         id: derle
         run: |
           set -o pipefail
-          gradle assembleRelease --no-daemon --stacktrace 2>&1 | tee build.log
+          gradle assembleRelease --no-daemon --stacktrace \
+            -PversionCode=${{ github.run_number }} \
+            -PversionName=0.1.${{ github.run_number }} 2>&1 | tee build.log
+
+      - name: APK içeriğini doğrula
+        if: success()
+        run: |
+          set -e
+          APK=$(find app/build/outputs/apk/release -name '*.apk' | head -n 1)
+          test -n "$APK"
+          echo "APK: $APK"
+          unzip -l "$APK" > apk-icerik.txt
+          echo "--- cdm ve bin kayıtları ---"
+          grep -E 'assets/cdm/device\.wvd|assets/bin/ffmpeg' apk-icerik.txt || true
+          eksik=0
+          grep -q 'assets/cdm/device\.wvd' apk-icerik.txt || { echo "EKSİK: cdm/device.wvd"; eksik=1; }
+          grep -q 'assets/bin/ffmpeg' apk-icerik.txt || { echo "EKSİK: bin/ffmpeg"; eksik=1; }
+          grep -q 'assets/chaquopy' apk-icerik.txt || echo "UYARI: chaquopy dizini görünmüyor"
+          if [ "$eksik" -ne 0 ]; then
+            echo "Paket eksik, derleme başarısız sayılır."
+            exit 1
+          fi
+          echo "Paket bütün."
 
       - name: APK yukle
         if: success()
