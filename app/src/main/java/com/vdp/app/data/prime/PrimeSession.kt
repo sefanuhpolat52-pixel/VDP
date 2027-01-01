@@ -10,17 +10,25 @@ object PrimeSession {
     // Sabit masaüstü tarayıcı kimliği
     const val MASAUSTU_UA =
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 " +
-            "(KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
+            " (KHTML, like Gecko) Chrome/138.0.0.0 Safari/537.36"
 
     // Onay anahtarı; şema değişince sürüm artırılır
-    private const val ONAY = "prime_v2"
+    private const val ONAY = "prime_v3"
 
     // Çerezlerin toplandığı ve yazıldığı adresler
+    // Kimlik çerezleri amazon tarafında da durur, ikisi birlikte toplanır
     private val ADRESLER = listOf(
         "https://www.primevideo.com",
         "https://primevideo.com",
-        "https://www.amazon.com",
-        "https://atv-ps.primevideo.com"
+        "https://atv-ps.primevideo.com",
+        "https://atv-ps-eu.primevideo.com",
+        "https://www.amazon.com.tr",
+        "https://www.amazon.com"
+    )
+
+    // Kimlik belirten çerez adları; hepsi tek tek aranır
+    private val KIMLIK_CEREZLERI = listOf(
+        "at-main", "at-main-av", "sess-at-main-av", "x-main-av", "session-token"
     )
 
     fun cerez(context: Context): String? = GuvenliTercihler.cerez(context, "prime")
@@ -40,16 +48,17 @@ object PrimeSession {
     }
 
     // Giriş izlenimi verir; kapı değil, yalnızca bilgi
-    // Anonim ziyaretçide de session-token bulunur, bu yüzden av-profile de aranır
     fun girisVarMi(metin: String?): Boolean {
         if (metin.isNullOrBlank()) return false
         val harita = coz(metin)
 
-        if (harita["av-profile"].isNullOrBlank().not()) return true
+        if (!harita["av-profile"].isNullOrBlank()) return true
 
         val jeton = harita["session-token"]
-        val ana = harita["at-main"]
-        return !jeton.isNullOrBlank() && jeton.length > 40 && !ana.isNullOrBlank()
+        if (jeton.isNullOrBlank() || jeton.length <= 40) return false
+
+        // Kimlik çerezlerinden biri varsa oturum tamdır
+        return KIMLIK_CEREZLERI.any { !harita[it].isNullOrBlank() }
     }
 
     fun varMi(context: Context): Boolean = girisVarMi(cerez(context))
@@ -122,5 +131,6 @@ object PrimeSession {
             }
         }
         yonetici.flush()
+        PrimeTercih.sifirla(context)
     }
 }
