@@ -13,6 +13,21 @@ fun prop(anahtar: String, varsayilan: String = ""): String =
 val keystoreDosyasi = rootProject.file(prop("VDP_KEYSTORE_FILE", "keystore.jks"))
 val imzaVar = keystoreDosyasi.exists()
 
+// Sürüm iş numarasından gelir; güncelleme denetimi buna dayanır
+val surumKodu = prop("versionCode", "1").toIntOrNull() ?: 1
+val surumAdi = prop("versionName", "0.1.0")
+
+// Kök assets klasörü derleme öncesi modül içine kopyalanır
+// Böylece device.wvd gibi ikili dosyalar tek yerde durur, çift kayıt olmaz
+val assetsKopyala = tasks.register<Copy>("assetsKopyala") {
+    from(rootProject.file("assets"))
+    into(layout.projectDirectory.dir("src/main/assets"))
+}
+
+tasks.named("preBuild") {
+    dependsOn(assetsKopyala)
+}
+
 android {
     namespace = "com.vdp.app"
     compileSdk = 35
@@ -21,8 +36,8 @@ android {
         applicationId = "com.vdp.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = surumKodu
+        versionName = surumAdi
 
         // Sadece 64 bit kol desteği
         ndk {
@@ -71,13 +86,6 @@ android {
 
     buildFeatures {
         compose = true
-    }
-
-    // Kök assets klasörü de paketlenir; device.wvd orada duruyor
-    sourceSets {
-        getByName("main") {
-            assets.srcDirs("src/main/assets", rootProject.file("assets"))
-        }
     }
 
     packaging {
