@@ -78,7 +78,6 @@ def _harita(argumanlar):
 
 
 def cihaz_kimlik(argumanlar):
-    # Kotlin'den gelen kalıcı kimlik, sonra çerezdeki device-id, sonra UA'dan türetilen
     global _cihaz_bellek
     verilen = (argumanlar.get("cihaz") or "").strip()
     if len(verilen) >= 20:
@@ -141,7 +140,6 @@ def istek(adres, argumanlar, params=None, veri=None, ek_baslik=None, ham=False):
 
 
 def ikili(adres, argumanlar, ust_sinir=131072):
-    # Init segmenti gibi küçük ikili parçalar için
     bas = basliklar(argumanlar, json_istegi=False)
     bas["Accept"] = "*/*"
     bas["Range"] = "bytes=0-%d" % (ust_sinir - 1)
@@ -155,7 +153,6 @@ def ikili(adres, argumanlar, ust_sinir=131072):
 # ---- hidrasyon JSON'u ----
 
 def _hydration(govde):
-    # Sayfa verisi <script type="application/json"> bloklarında durur
     sonuc = []
     for eslesme in re.finditer(
         r'<script[^>]*type="application/json"[^>]*>(.*?)</script>', govde, re.S
@@ -283,7 +280,6 @@ def _nesne_kes(metin, bas):
 
 
 def _gomulu_nesneler(govde):
-    # Hidrasyon yoksa gömülü JSON parçaları için son çare
     metin = govde.replace('\\"', '"').replace("\\/", "/")
     sonuc = []
     for eslesme in re.finditer(r'\{"titleId"', metin):
@@ -308,7 +304,6 @@ def _sayfa(adres, argumanlar):
 # ---- envelope ----
 
 def _zarf_bul(kaynaklar, asin):
-    # playbackEnvelope taşıyan eylem; önce tam eşleşen, sonra fragman olmayan
     adaylar = []
 
     def topla(dugum):
@@ -349,7 +344,6 @@ def _zarf(argumanlar, asin):
     if kayit and kayit[0] > 0:
         return kayit[1], kayit[2]
 
-    # 1) Hafif uç: enrichItemMetadata
     kod, govde = istek(
         WEB + "/api/enrichItemMetadata",
         argumanlar,
@@ -368,7 +362,6 @@ def _zarf(argumanlar, asin):
             _zarf_bellek[asin] = (ZARF_TTL, zarf, tid)
             return zarf, tid
 
-    # 2) Detay sayfasının kendisi
     for yol in ("/detail/", "/gp/video/detail/"):
         kod, govde = _sayfa(WEB + yol + quote(asin), argumanlar)
         if kod == 200 and govde:
@@ -399,8 +392,6 @@ def _musteri_bul(veri):
 
 
 def _musteri_getir(argumanlar, kimlik):
-    # Lisans isteği müşteri kimliğini zorunlu tutuyor; PRS yanıtı vermezse
-    # sayfa verisinden ve bildirim ucundan okunur.
     global _musteri_bellek
     if _musteri_bellek:
         return _musteri_bellek
@@ -595,7 +586,6 @@ def _detay(yazici, argumanlar):
             "tur": "",
         }
 
-    # Özet eşleşen nesnede yoksa sayfadaki ilk özet kullanılır
     if not ozet:
         def ozet_bul(dugum):
             nonlocal ozet
@@ -612,13 +602,11 @@ def _detay(yazici, argumanlar):
             if ozet:
                 break
 
-    # Aynı bölüm birden çok kez gelebilir
     tekil = {}
     for bolum in bolumler:
         tekil[(bolum["sezon"], bolum["no"])] = bolum
     bolumler = sorted(tekil.values(), key=lambda b: (b["sezon"], b["no"]))
 
-    # Sezonlar bölümlerden de türetilir
     for bolum in bolumler:
         sezonlar.setdefault(
             bolum["sezon"],
@@ -642,7 +630,6 @@ def _prs_govde(zarf, tid, hd):
         genislik, yukseklik = 1920, 1080
         ozel = {}
     else:
-        # Yazılımsal CDM'de Amazon HD lisansı vermiyor; SD istenir
         cozunurluk = "576p"
         hdcp = "1.4"
         genislik, yukseklik = 1920, 1080
@@ -735,7 +722,6 @@ def _prs(argumanlar, zarf, tid, hd):
 
 
 def _kaynak_coz(veri, argumanlar, tid, hd=False):
-    # MPD ve altyazı adresleri tüm yanıttan toplanır
     mpd = ""
     adaylar = []
 
@@ -764,7 +750,6 @@ def _kaynak_coz(veri, argumanlar, tid, hd=False):
     if not mpd:
         raise RuntimeError("Yanıtta MPD adresi yok")
 
-    # Altyazılar timedTextUrls altında dil bilgisiyle gelir
     altyazilar = []
     sesler = []
 
@@ -819,7 +804,6 @@ def _kaynak_coz(veri, argumanlar, tid, hd=False):
 # ---- PSSH ----
 
 def _pssh_kutu_ara(veri):
-    # Init segmentinin içinde pssh kutusu aranır; iç içe de olabilir
     konum = veri.find(b"pssh")
     while konum != -1:
         bas = konum - 4
@@ -860,7 +844,6 @@ def _pssh_kur(kid_hex, icerik):
 
 
 def _pssh_anahtar_sayisi(pssh_degeri):
-    # pywidevine'ın alan adına bağlı kalmadan doğrudan protokolü oku
     try:
         from pywidevine.license_protocol_pb2 import WidevinePsshData
         ham = base64.b64decode(pssh_degeri)
@@ -924,10 +907,11 @@ def kaynak_coz(argumanlar, kimlik, tur="", hd=False):
 
         sonuc["pssh"], sonuc["pssh_kaynak"] = _pssh_bul(metin, sonuc["mpd"], argumanlar, kidler, tid)
         sonuc["kidler"] = ",".join(kidler)
+        sonuc["zarf"] = zarf
 
         if not sonuc["musteri"]:
             sonuc["musteri"] = _musteri_getir(argumanlar, kimlik)
-        sonuc["lisans"] = _lisans_adresleri(argumanlar, tid, sonuc["musteri"], hd_dene)[0][1]
+        sonuc["lisans"] = _lisans_adresleri(argumanlar, tid, sonuc["musteri"], hd_dene, zarf)[0][1]
 
         if not sonuc["pssh"]:
             denemeler.append("PSSH bulunamadı")
@@ -959,8 +943,6 @@ def _kaynak(yazici, argumanlar):
 # ---- CDM ----
 
 def _cihaz_yukle(yol):
-    # Blob eskiyse Chrome kimliğine ve güncel CDM sürümüne çekilir.
-    # Yama yalnızca token dışındaki alanlara dokunur, imza bozulmaz.
     from pywidevine.device import Device
 
     cihaz = Device.load(yol)
@@ -1003,13 +985,27 @@ def _cihaz_yukle(yol):
     return cihaz, gunluk
 
 
+def _ozel_anahtar(cihaz):
+    # pywidevine sürümleri arasında private_key bazen sarmalayıcı nesnedir
+    anahtar = getattr(cihaz, "private_key", None)
+    for _ in range(3):
+        if anahtar is None:
+            return None
+        if hasattr(anahtar, "public_key"):
+            return anahtar
+        anahtar = getattr(anahtar, "private_key", None)
+    return None
+
+
 def _anahtar_uyumu(cihaz):
     # Özel anahtarın modülüsü client_id'nin içinde geçiyor mu?
-    # Geçmiyorsa imza tutmaz ve her sunucu meydanı reddeder.
     try:
-        ozel = cihaz.private_key.public_key().public_numbers()
-        n = ozel.n.to_bytes((ozel.n.bit_length() + 7) // 8, "big")
-        return n in bytes(cihaz.client_id)
+        anahtar = _ozel_anahtar(cihaz)
+        if anahtar is None:
+            return None
+        n = anahtar.public_key().public_numbers().n
+        ham = n.to_bytes((n.bit_length() + 7) // 8, "big")
+        return ham in bytes(cihaz.client_id)
     except Exception:
         return None
 
@@ -1028,7 +1024,6 @@ def _sertifika_ayarla(cdm, oturum):
 
 
 def _meydan(cdm, oturum, pssh_degeri, PSSH):
-    # Gerçek oynatıcı gibi: meydan servis sertifikasıyla şifrelenir (gizlilik modu)
     son = None
     if _sertifika_ayarla(cdm, oturum):
         try:
@@ -1055,7 +1050,6 @@ def _meydan_gecerli(meydan):
 # ---- sertifika sağlığı ----
 
 def _cdm_saglik(yazici, argumanlar):
-    # 1) PSSH kurulumu, 2) yerel anahtar çifti denetimi, 3) Widevine test sunucusu
     cdm_yolu = argumanlar.get("cdm") or ""
     if not cdm_yolu:
         olay(yazici, "hata", mesaj="CDM yolu yok")
@@ -1218,7 +1212,7 @@ def _lisans_coz(yanit):
     return ham, ""
 
 
-def _lisans_parametreleri(argumanlar, tid, musteri, hd, kaynak, gasc, os_adi, baslik_dahil):
+def _lisans_parametreleri(argumanlar, tid, musteri, hd, kaynak, gasc, os_adi, baslik_dahil, zarf):
     params = [
         ("asin", tid),
         ("consumptionType", "Streaming"),
@@ -1243,22 +1237,26 @@ def _lisans_parametreleri(argumanlar, tid, musteri, hd, kaynak, gasc, os_adi, ba
         params.append(("titleId", tid))
     if musteri:
         params.append(("customerID", musteri))
+    if zarf:
+        params.append(("playbackEnvelope", zarf))
     return params
 
 
-def _lisans_adresleri(argumanlar, tid, musteri, hd):
-    # Gerçek istemcilerin kullandığı uçlar, en olasıdan başlar.
+def _lisans_adresleri(argumanlar, tid, musteri, hd, zarf):
     konak = _calisan_atv or ATV[0]
     plan = [
-        ("cdp-wv", "/cdp/catalog/GetPlaybackResources", "Widevine2License", False, "Linux", False),
         ("drm-wv", "/playback/drm/GetWidevineLicense", "Widevine2License", True, "Windows", True),
         ("drm-vod", "/playback/drm-vod/GetWidevineLicense", "Widevine2License", True, "Windows", True),
-        ("drm-pr", "/playback/drm/GetWidevineLicense", "PlayReadyLicense", True, "Windows", True),
+        ("prs-wv", "/playback/prs/GetVodPlaybackResources", "Widevine2License", True, "Windows", True),
+        ("cdp-wv", "/cdp/catalog/GetPlaybackResources", "Widevine2License", False, "Linux", False),
         ("cdp-gasc", "/cdp/catalog/GetPlaybackResources", "Widevine2License", True, "Windows", False),
+        ("drm-pr", "/playback/drm/GetWidevineLicense", "PlayReadyLicense", True, "Windows", True),
     ]
     sonuc = []
     for etiket, yol, kaynak, gasc, os_adi, baslik in plan:
-        params = _lisans_parametreleri(argumanlar, tid, musteri, hd, kaynak, gasc, os_adi, baslik)
+        params = _lisans_parametreleri(
+            argumanlar, tid, musteri, hd, kaynak, gasc, os_adi, baslik, zarf
+        )
         sonuc.append((etiket, "%s%s?%s" % (
             konak, yol,
             "&".join("%s=%s" % (a, quote(str(b), safe="")) for a, b in params),
@@ -1267,7 +1265,6 @@ def _lisans_adresleri(argumanlar, tid, musteri, hd):
 
 
 def _lisans_istek(argumanlar, adresler, meydan, meydan_b64, tid):
-    # Gerçek oynatıcının isteği: form gövdesi, müşteri kimliği URL'de
     temel = basliklar(argumanlar, json_istegi=True)
     temel["Accept"] = "application/json, text/plain, */*"
     temel["Accept-Encoding"] = "identity"
@@ -1307,7 +1304,6 @@ def _lisans(yazici, argumanlar):
         olay(yazici, "hata", mesaj="pywidevine yüklenemedi: %s" % hata)
         return
 
-    # Eski hat bozuk PSSH üretiyordu; key_id yoksa KID'den yeniden kurulur
     if _pssh_anahtar_sayisi(pssh) == 0:
         kidler = [k for k in (argumanlar.get("kidler") or "").split(",") if k]
         if kidler:
@@ -1327,7 +1323,8 @@ def _lisans(yazici, argumanlar):
 
     def dene(kaynak, tid):
         adresler = _lisans_adresleri(
-            argumanlar, tid or kimlik, kaynak.get("musteri") or "", kaynak.get("hd")
+            argumanlar, tid or kimlik, kaynak.get("musteri") or "",
+            kaynak.get("hd"), kaynak.get("zarf") or "",
         )
         cihaz, _ = _cihaz_yukle(cdm_yolu)
         cdm = WidevineCdm.from_device(cihaz)
@@ -1361,9 +1358,10 @@ def _lisans(yazici, argumanlar):
         "pssh": pssh,
         "musteri": musteri,
         "hd": (argumanlar.get("hd") or "0") == "1",
+        "zarf": argumanlar.get("zarf") or "",
     }
-    kim = "pssh=%s(%d) · musteri=%s · uyum=%s" % (
-        pssh_kaynak, len(pssh), "var" if musteri else "yok",
+    kim = "pssh=%s(%d) · musteri=%s · zarf=%d · uyum=%s" % (
+        pssh_kaynak, len(pssh), "var" if musteri else "yok", len(mevcut["zarf"]),
         {True: "evet", False: "HAYIR", None: "bilinmiyor"}[uyum],
     )
 
@@ -1372,7 +1370,6 @@ def _lisans(yazici, argumanlar):
     except Exception as hata:
         anahtarlar = []
         son = "%s · %s" % (kim, hata)
-        # HD lisansı boş döndüyse SD'ye inilir
         if kimlik:
             try:
                 yeni = kaynak_coz(argumanlar, kimlik, "", False)
