@@ -1,13 +1,14 @@
 # Prime Video katalog ve oynatma hattı
 # Oynatma Amazon'un PRS ucuyla yapılır: envelope -> PlaybackResources -> lisans
-# Kalite önce HD denenir; lisans boş dönerse kendiliğinden SD'ye inilir
+# PSSH manifestte yoksa init segmentinin içinden okunur
 import base64
+import hashlib
 import html as html_mod
 import json
 import random
 import re
 import time
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit
 
 import requests
 
@@ -107,6 +108,18 @@ def istek(adres, argumanlar, params=None, veri=None, ek_baslik=None, ham=False):
         return yanit.status_code, yanit.text
     except Exception as hata:
         return 0, str(hata)
+
+
+def ikili(adres, argumanlar, ust_sinir=131072):
+    # Init segmenti gibi küçük ikili parçalar için
+    bas = basliklar(argumanlar, json_istegi=False)
+    bas["Accept"] = "*/*"
+    bas["Range"] = "bytes=0-%d" % (ust_sinir - 1)
+    try:
+        yanit = requests.get(adres, headers=bas, timeout=ZAMAN_ASIMI)
+        return yanit.status_code, yanit.content
+    except Exception:
+        return 0, b""
 
 
 # ---- hidrasyon JSON'u ----
@@ -723,16 +736,67 @@ def _kaynak_coz(veri, argumanlar, tid):
     return {"mpd": mpd, "lisans": lisans, "pssh": "", "sesler": sesler, "altyazilar": altyazilar}
 
 
-def _pssh_kur(kid_hex):
-    # KID'den Widevine v0 pssh kutusu kurulur
+# ---- PSSH ----
+
+def _pssh_kutu_ara(veri):
+    # Init segmentinin içinde pssh kutusu aranır; iç içe de olabilir
+    konum = veri.find(b"pssh")
+    while konum != -1:
+        bas = konum - 4
+        if bas >= 0:
+            boy = int.from_bytes(veri[bas:konum], "big")
+            if 8 <= boy <= len(veri) - bas:
+                return veri[bas:bas + boy]
+        konum = veri.find(b"pssh", konum + 1)
+    return b""
+
+
+def _init_adresi(metin, taban):
+    eslesme = re.search(r'initialization="([^"]+)"', metin)
+    if not eslesme:
+        return ""
+    sablon = html_mod.unescape(eslesme.group(1))
+    if "$" not in sablon:
+        return sablon if sablon.startswith("http") else taban + sablon
+
+    kim = re.search(r'<Representation[^>]*id="([^"]+)"', metin)
+    bant = re.search(r'<Representation[^>]*bandwidth="(\d+)"', metin)
+    adres = sablon.replace("$RepresentationID$", kim.group(1) if kim else "1")
+    adres = adres.replace("$Bandwidth$", bant.group(1) if bant else "0")
+    return adres if adres.startswith("http") else taban + adres
+
+
+def _pssh_kur(kid_hex, icerik):
+    # Amazon pssh'si provider ve içerik kimliği taşır; KID tek başına yetmez
     kid = bytes.fromhex(kid_hex)
-    veri = b"\x12" + bytes([len(kid)]) + kid
+    ic = hashlib.sha1((icerik or kid_hex).encode()).digest()[:16]
+    veri = b"\x0a\x06amazon" + b"\x12\x10" + ic + b"\x22\x10" + kid
     boy = 4 + 4 + 16 + 4 + len(veri)
     kutu = (
         boy.to_bytes(4, "big") + b"pssh" + b"\x00\x00\x00\x00"
         + WIDEVINE_SISTEM + len(veri).to_bytes(4, "big") + veri
     )
     return base64.b64encode(kutu).decode()
+
+
+def _pssh_bul(metin, mpd, argumanlar, kidler, tid):
+    eslesme = re.search(r"<cenc:pssh[^>]*>([^<]+)</cenc:pssh>", metin)
+    if eslesme:
+        return eslesme.group(1).strip(), "manifest"
+
+    taban = mpd.rsplit("/", 1)[0] + "/"
+    init = _init_adresi(metin, taban)
+    if init:
+        kod, ikili_veri = ikili(init, argumanlar)
+        if kod in (200, 206) and ikili_veri:
+            kutu = _pssh_kutu_ara(ikili_veri)
+            if kutu:
+                return base64.b64encode(kutu).decode(), "init"
+
+    if kidler:
+        return _pssh_kur(kidler[0], tid), "kuruldu"
+
+    return "", "yok"
 
 
 def kaynak_coz(argumanlar, kimlik, tur="", hd=False):
@@ -750,15 +814,10 @@ def kaynak_coz(argumanlar, kimlik, tur="", hd=False):
             denemeler.append("%s: %s" % ("HD" if hd_dene else "SD", hata))
             continue
 
-        # MPD'den PSSH ve KID
         kod, metin = istek(sonuc["mpd"], argumanlar, ham=True)
         if kod != 200:
             denemeler.append("MPD indirilemedi (kod %s)" % kod)
             continue
-
-        eslesme = re.search(r"<cenc:pssh[^>]*>([^<]+)</cenc:pssh>", metin)
-        if eslesme:
-            sonuc["pssh"] = eslesme.group(1).strip()
 
         kidler = []
         for eslesme in re.finditer(r'default_KID="([0-9a-fA-F\-]{32,36})"', metin):
@@ -766,14 +825,13 @@ def kaynak_coz(argumanlar, kimlik, tur="", hd=False):
             if deger not in kidler:
                 kidler.append(deger)
 
-        if not sonuc["pssh"] and kidler:
-            sonuc["pssh"] = _pssh_kur(kidler[0])
-
+        sonuc["pssh"], sonuc["pssh_kaynak"] = _pssh_bul(metin, sonuc["mpd"], argumanlar, kidler, tid)
         sonuc["kidler"] = ",".join(kidler)
         sonuc["hd"] = hd_dene
         sonuc["baslik"] = tid
+
         if not sonuc["pssh"]:
-            denemeler.append("PSSH kurulamadı")
+            denemeler.append("PSSH bulunamadı")
             continue
         return sonuc
 
@@ -801,15 +859,18 @@ def _kaynak(yazici, argumanlar):
 
 # ---- lisans ----
 
-def _lisans_istek(argumanlar, adres, meydan, meydan_b64):
-    # Gövde biçimi sırayla denenir; kopan bağlantıda aynı biçim yinelenir
+def _lisans_istek(argumanlar, adres, meydan, meydan_b64, tid):
+    # Gövde biçimi ve referer sırayla denenir; kopan bağlantıda aynı adım yinelenir
     temel = basliklar(argumanlar, json_istegi=False)
     temel["Accept"] = "*/*"
     temel["Accept-Encoding"] = "identity"
     temel["Connection"] = "close"
 
+    detay_referer = dict(temel, **{"Referer": "%s/detail/%s" % (WEB, tid)})
+
     denemeler = [
         ("ham", dict(temel, **{"Content-Type": "application/octet-stream"}), meydan),
+        ("ham-detay", dict(detay_referer, **{"Content-Type": "application/octet-stream"}), meydan),
         (
             "form",
             dict(temel, **{"Content-Type": "application/x-www-form-urlencoded"}),
@@ -820,7 +881,7 @@ def _lisans_istek(argumanlar, adres, meydan, meydan_b64):
 
     son = "yanıt yok"
     for ad, bas, govde in denemeler:
-        for deneme in range(2):
+        for _ in range(2):
             try:
                 yanit = requests.post(adres, data=govde, headers=bas, timeout=ZAMAN_ASIMI)
             except Exception as hata:
@@ -829,7 +890,7 @@ def _lisans_istek(argumanlar, adres, meydan, meydan_b64):
                 continue
             if yanit.status_code == 200 and yanit.content:
                 return yanit.content
-            govde_metni = (yanit.text or "").strip().replace("\n", " ")[:220]
+            govde_metni = (yanit.text or "").strip().replace("\n", " ")[:200]
             son = "%s: kod %s %s" % (ad, yanit.status_code, govde_metni)
             if yanit.status_code in (400, 403):
                 break
@@ -841,6 +902,7 @@ def _lisans(yazici, argumanlar):
     adres = argumanlar.get("lisans") or ""
     cdm_yolu = argumanlar.get("cdm") or ""
     kimlik = argumanlar.get("kimlik") or ""
+    pssh_kaynak = argumanlar.get("pssh_kaynak") or "?"
 
     if not pssh or not adres or not cdm_yolu:
         olay(yazici, "hata", mesaj="PSSH, lisans adresi ya da CDM yolu eksik")
@@ -854,14 +916,14 @@ def _lisans(yazici, argumanlar):
         olay(yazici, "hata", mesaj="pywidevine yüklenemedi: %s" % hata)
         return
 
-    def dene(pssh_deger, lisans_adresi):
+    def dene(pssh_deger, lisans_adresi, tid):
         cihaz = Device.load(cdm_yolu)
         cdm = WidevineCdm.from_device(cihaz)
         oturum = cdm.open()
         try:
             meydan = cdm.get_license_challenge(oturum, PSSH(pssh_deger))
             ham = _lisans_istek(
-                argumanlar, lisans_adresi, meydan, base64.b64encode(meydan).decode()
+                argumanlar, lisans_adresi, meydan, base64.b64encode(meydan).decode(), tid
             )
             cdm.parse_license(oturum, base64.b64encode(ham).decode())
             anahtarlar = []
@@ -881,15 +943,15 @@ def _lisans(yazici, argumanlar):
                 pass
 
     try:
-        anahtarlar = dene(pssh, adres)
+        anahtarlar = dene(pssh, adres, kimlik or "")
     except Exception as hata:
         anahtarlar = []
-        son = str(hata)
+        son = "pssh=%s · %s" % (pssh_kaynak, hata)
         # HD lisansı boş döndüyse SD'ye inilir
         if kimlik:
             try:
                 yeni = kaynak_coz(argumanlar, kimlik, "", False)
-                anahtarlar = dene(yeni["pssh"], yeni["lisans"])
+                anahtarlar = dene(yeni["pssh"], yeni["lisans"], yeni.get("baslik") or kimlik)
                 if anahtarlar:
                     olay(yazici, "bitti", veri={
                         "anahtarlar": anahtarlar,
@@ -898,7 +960,7 @@ def _lisans(yazici, argumanlar):
                     })
                     return
             except Exception as hata2:
-                son = "%s · SD: %s" % (son, hata2)
+                son = "%s · SD (pssh=%s): %s" % (son, yeni.get("pssh_kaynak") if 'yeni' in dir() else "?", hata2)
         if not anahtarlar:
             olay(yazici, "hata", mesaj="Lisans çözülemedi: %s" % son)
             return
