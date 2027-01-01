@@ -159,17 +159,17 @@ object Tani {
         }
         val harita = PrimeSession.coz(cerez)
         val jeton = harita["session-token"]
-        val ana = harita["at-main"]
+        val kimlik = harita["at-main-av"] ?: harita["at-main"] ?: harita["x-main-av"] ?: ""
         val profil = harita["av-profile"]
         val ayrinti = "session-token ${jeton?.length ?: 0} karakter, " +
-            "at-main ${ana?.length ?: 0} karakter, profil ${if (profil.isNullOrBlank()) "yok" else "var"}"
+            "kimlik çerezi ${kimlik.length} karakter, profil ${if (profil.isNullOrBlank()) "yok" else "var"}"
 
         if (!PrimeSession.girisVarMi(cerez)) {
             return TaniSonuc(TaniDurum.Kaldi, "Anonim çerez var, oturum yok", ayrinti)
         }
-        // at-main boşsa uçlar 400'e yatkın; çerez tazelenmeli
-        return if (ana.isNullOrBlank()) {
-            TaniSonuc(TaniDurum.Uyari, "Oturum eksik yakalanmış", "$ayrinti · Prime sekmesinde sayfayı yenile")
+        // primevideo.com at-main değil at-main-av yazar; ikisi de yoksa uçlar 400'e yatkın
+        return if (kimlik.isBlank()) {
+            TaniSonuc(TaniDurum.Uyari, "Kimlik çerezi yok", "$ayrinti · Prime sekmesinde sayfayı yenile")
         } else {
             TaniSonuc(TaniDurum.Gecti, "Oturum çerezi geçerli", ayrinti)
         }
@@ -201,13 +201,19 @@ object Tani {
 
         return when (val sonuc = PrimeRepository.detay(context, kimlik)) {
             is PrimeSonuc.Basarili -> {
-                val dolu = sonuc.veri.bolumler.isNotEmpty()
+                val tur = sonuc.veri.baslik.tur.lowercase()
+                val dizi = sonuc.veri.sezonlar.isNotEmpty() ||
+                    tur.contains("tv") || tur.contains("season") || tur.contains("series")
                 val ayrinti = "${sonuc.veri.bolumler.size} bölüm, ${sonuc.veri.sezonlar.size} sezon, " +
-                    "özet ${sonuc.veri.ozet.length} karakter"
-                if (dolu) {
-                    TaniSonuc(TaniDurum.Gecti, "Detay okundu: ${sonuc.veri.baslik.ad}", ayrinti)
-                } else {
-                    TaniSonuc(TaniDurum.Uyari, "Detay okundu ama bölüm yok", ayrinti)
+                    "tür ${tur.ifBlank { "bilinmiyor" }}, özet ${sonuc.veri.ozet.length} karakter"
+                when {
+                    sonuc.veri.bolumler.isNotEmpty() ->
+                        TaniSonuc(TaniDurum.Gecti, "Detay okundu: ${sonuc.veri.baslik.ad}", ayrinti)
+
+                    // Film bölüm içermez; bu bir eksik değil
+                    !dizi -> TaniSonuc(TaniDurum.Gecti, "Film detayı okundu: ${sonuc.veri.baslik.ad}", ayrinti)
+
+                    else -> TaniSonuc(TaniDurum.Uyari, "Dizi ama bölüm yok", ayrinti)
                 }
             }
 
