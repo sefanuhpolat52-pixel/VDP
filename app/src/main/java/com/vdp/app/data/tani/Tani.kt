@@ -65,6 +65,7 @@ object Tani {
     val adimlar = listOf(
         TaniAdimi("python", "Python ortamı", "Gömülü Python ve betik modülü yüklenir"),
         TaniAdimi("cdm", "Cihaz DRM", "Cihazın Widevine desteği ve güvenlik düzeyi"),
+        TaniAdimi("cdmsaglik", "Sertifika sağlığı", "Sertifika Widevine test sunucusunda yoklanır"),
         TaniAdimi("oturum", "Oturum çerezi", "Kayıtlı Prime oturumu denetlenir"),
         TaniAdimi("katalog", "Katalog", "Ana sayfa rafları çekilir"),
         TaniAdimi("detay", "Detay", "Örnek başlığın detayı ve bölümleri çekilir"),
@@ -79,6 +80,7 @@ object Tani {
     suspend fun calistir(context: Context, kimlik: String): TaniSonuc = when (kimlik) {
         "python" -> python(context)
         "cdm" -> cdm(context)
+        "cdmsaglik" -> cdmSaglik(context)
         "oturum" -> oturum(context)
         "katalog" -> katalog(context)
         "detay" -> detay(context)
@@ -149,6 +151,42 @@ object Tani {
             }
         } catch (hata: Exception) {
             TaniSonuc(TaniDurum.Kaldi, "MediaDrm açılamadı", "${hata.javaClass.simpleName}: ${hata.message}")
+        }
+    }
+
+    // Sertifika gerçekten kullanılabilir mi; Amazon'a hiç bulaşmadan sınanır
+    private suspend fun cdmSaglik(context: Context): TaniSonuc {
+        val cdmYolu = try {
+            Cdm.yol(context)
+        } catch (hata: Exception) {
+            return TaniSonuc(
+                TaniDurum.Kaldi,
+                "Sertifika çıkarılamadı",
+                "${hata.javaClass.simpleName}: ${hata.message}"
+            )
+        }
+
+        val sonuc = withTimeoutOrNull(40_000) {
+            pyCagir("cdm_saglik", mapOf("cdm" to cdmYolu))
+        } ?: return TaniSonuc(TaniDurum.Kaldi, "Test zaman aşımı", "40 saniyede yanıt yok")
+
+        return when (sonuc) {
+            is Py.Hata -> TaniSonuc(TaniDurum.Kaldi, "Test yapılamadı", sonuc.mesaj)
+            is Py.Veri -> {
+                val kod = sonuc.json.optInt("kod", 0)
+                val boyut = sonuc.json.optInt("boyut", 0)
+                val duzey = sonuc.json.optString("duzey").ifBlank { "bilinmiyor" }
+                val metin = sonuc.json.optString("metin")
+                val ayrinti = "sertifika düzeyi $duzey, kod $kod, ${boyut} bayt yanıt" +
+                    if (metin.isBlank()) "" else " · ${metin.take(140)}"
+                if (kod == 200 && boyut > 0) {
+                    TaniSonuc(TaniDurum.Gecti, "Sertifika sağlam", ayrinti)
+                } else if (kod == 0) {
+                    TaniSonuc(TaniDurum.Uyari, "Test sunucusuna ulaşılamadı", ayrinti)
+                } else {
+                    TaniSonuc(TaniDurum.Kaldi, "Sertifika reddedildi (kod $kod)", ayrinti)
+                }
+            }
         }
     }
 
@@ -370,7 +408,7 @@ object Tani {
         val cerez = PrimeSession.cerez(context)
             ?: return TaniSonuc(TaniDurum.Kaldi, "Çerez yok")
 
-        val sonuc = withTimeoutOrNull(45_000) {
+        val sonuc = withTimeoutOrNull(60_000) {
             pyCagir(
                 "lisans",
                 mapOf(
@@ -384,7 +422,7 @@ object Tani {
                     "ua" to PrimeSession.MASAUSTU_UA
                 )
             )
-        } ?: return TaniSonuc(TaniDurum.Kaldi, "Lisans zaman aşımı", "45 saniyede yanıt yok")
+        } ?: return TaniSonuc(TaniDurum.Kaldi, "Lisans zaman aşımı", "60 saniyede yanıt yok")
 
         return when (sonuc) {
             is Py.Hata -> TaniSonuc(TaniDurum.Kaldi, "Lisans alınamadı", sonuc.mesaj)
