@@ -6,6 +6,7 @@ import html as html_mod
 import json
 import random
 import re
+import time
 from urllib.parse import quote
 
 import requests
@@ -268,8 +269,6 @@ def _zarf_bul(kaynaklar, asin):
     adaylar = []
 
     def topla(dugum):
-        for anahtar in ("playbackExperienceMetadata", "playbackEnvelope"):
-            pass
         meta = dugum.get("playbackExperienceMetadata")
         zarf = ""
         if isinstance(meta, dict) and isinstance(meta.get("playbackEnvelope"), str):
@@ -450,10 +449,12 @@ def _detay(yazici, argumanlar):
     def topla(dugum):
         nonlocal baslik, ozet
         tid = dugum.get("titleId") or dugum.get("asin")
-        if baslik is None and tid and str(tid) == kimlik:
-            oge = _oge(dugum)
-            if oge:
-                baslik = oge
+        if tid and str(tid) == kimlik:
+            if baslik is None:
+                oge = _oge(dugum)
+                if oge:
+                    baslik = oge
+            if not ozet:
                 for anahtar in ("synopsis", "description", "plotSummary", "longSynopsis"):
                     deger = dugum.get(anahtar)
                     if isinstance(deger, str) and deger:
@@ -493,6 +494,23 @@ def _detay(yazici, argumanlar):
             "yil": "",
             "tur": "",
         }
+
+    # Özet eşleşen nesnede yoksa sayfadaki ilk özet kullanılır
+    if not ozet:
+        def ozet_bul(dugum):
+            nonlocal ozet
+            if ozet:
+                return
+            for anahtar in ("synopsis", "longSynopsis", "plotSummary"):
+                deger = dugum.get(anahtar)
+                if isinstance(deger, str) and len(deger) > 20:
+                    ozet = deger
+                    return
+
+        for kaynak in kaynaklar:
+            _yuru(kaynak, ozet_bul)
+            if ozet:
+                break
 
     # Aynı bölüm birden çok kez gelebilir
     tekil = {}
@@ -614,27 +632,6 @@ def _prs(argumanlar, zarf, tid, hd):
         if kod in (401, 403):
             break
     raise RuntimeError("Oynatma kaynağı alınamadı (%s)" % son)
-
-
-def _adresler(veri, anahtar_parca):
-    sonuc = []
-
-    def topla(dugum):
-        for anahtar, deger in dugum.items():
-            if anahtar_parca in str(anahtar).lower() and isinstance(deger, str):
-                if deger.startswith("http"):
-                    sonuc.append(deger)
-            if isinstance(deger, (dict, list)):
-                yigin.append(deger)
-
-    yigin = [veri]
-    while yigin:
-        dugum = yigin.pop()
-        if isinstance(dugum, dict):
-            topla(dugum)
-        elif isinstance(dugum, list):
-            yigin.extend(dugum)
-    return sonuc
 
 
 def _kaynak_coz(veri, argumanlar, tid):
@@ -802,6 +799,43 @@ def _kaynak(yazici, argumanlar):
     olay(yazici, "bitti", veri=veri)
 
 
+# ---- lisans ----
+
+def _lisans_istek(argumanlar, adres, meydan, meydan_b64):
+    # Gövde biçimi sırayla denenir; kopan bağlantıda aynı biçim yinelenir
+    temel = basliklar(argumanlar, json_istegi=False)
+    temel["Accept"] = "*/*"
+    temel["Accept-Encoding"] = "identity"
+    temel["Connection"] = "close"
+
+    denemeler = [
+        ("ham", dict(temel, **{"Content-Type": "application/octet-stream"}), meydan),
+        (
+            "form",
+            dict(temel, **{"Content-Type": "application/x-www-form-urlencoded"}),
+            {"widevine2Challenge": meydan_b64, "includeHdcpTestKeyInLicense": "true"},
+        ),
+        ("b64", dict(temel, **{"Content-Type": "application/octet-stream"}), meydan_b64.encode()),
+    ]
+
+    son = "yanıt yok"
+    for ad, bas, govde in denemeler:
+        for deneme in range(2):
+            try:
+                yanit = requests.post(adres, data=govde, headers=bas, timeout=ZAMAN_ASIMI)
+            except Exception as hata:
+                son = "%s: %s" % (ad, hata.__class__.__name__)
+                time.sleep(1)
+                continue
+            if yanit.status_code == 200 and yanit.content:
+                return yanit.content
+            govde_metni = (yanit.text or "").strip().replace("\n", " ")[:220]
+            son = "%s: kod %s %s" % (ad, yanit.status_code, govde_metni)
+            if yanit.status_code in (400, 403):
+                break
+    raise RuntimeError(son)
+
+
 def _lisans(yazici, argumanlar):
     pssh = argumanlar.get("pssh") or ""
     adres = argumanlar.get("lisans") or ""
@@ -826,14 +860,10 @@ def _lisans(yazici, argumanlar):
         oturum = cdm.open()
         try:
             meydan = cdm.get_license_challenge(oturum, PSSH(pssh_deger))
-            bas = basliklar(argumanlar, json_istegi=False)
-            bas["Content-Type"] = "application/octet-stream"
-            yanit = requests.post(
-                lisans_adresi, data=meydan, headers=bas, timeout=ZAMAN_ASIMI
+            ham = _lisans_istek(
+                argumanlar, lisans_adresi, meydan, base64.b64encode(meydan).decode()
             )
-            if yanit.status_code != 200:
-                raise RuntimeError("Lisans reddedildi (kod %s)" % yanit.status_code)
-            cdm.parse_license(oturum, base64.b64encode(yanit.content).decode())
+            cdm.parse_license(oturum, base64.b64encode(ham).decode())
             anahtarlar = []
             for anahtar in cdm.get_keys(oturum):
                 if anahtar.type == "SIGNING":
