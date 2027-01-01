@@ -692,35 +692,6 @@ def _musteri_bul(veri):
     return ""
 
 
-def _lisans_adresi(argumanlar, tid, musteri, hd):
-    params = [
-        ("asin", tid),
-        ("consumptionType", "Streaming"),
-        ("desiredResources", "PlayReadyLicense"),
-        ("deviceTypeID", CIHAZ_TURU),
-        ("deviceID", cihaz_kimlik(argumanlar)),
-        ("firmware", "1"),
-        ("gascEnabled", "true"),
-        ("marketplaceID", PAZAR),
-        ("resourceUsage", "ImmediateConsumption"),
-        ("videoMaterialType", "Feature"),
-        ("operatingSystemName", "Windows"),
-        ("operatingSystemVersion", "10.0"),
-        ("deviceDrmOverride", "CENC"),
-        ("deviceStreamingTechnologyOverride", "DASH"),
-        ("deviceVideoQualityOverride", "HD" if hd else "SD"),
-        ("deviceHdrFormatsOverride", "None"),
-        ("uxLocale", UX),
-        ("titleId", tid),
-    ]
-    if musteri:
-        params.append(("customerID", musteri))
-    return "%s/playback/drm/GetWidevineLicense?%s" % (
-        _calisan_atv or ATV[0],
-        "&".join("%s=%s" % (k, quote(str(v), safe="")) for k, v in params),
-    )
-
-
 def _kaynak_coz(veri, argumanlar, tid, hd=False):
     # MPD ve altyazı adresleri tüm yanıttan toplanır
     mpd = ""
@@ -791,16 +762,15 @@ def _kaynak_coz(veri, argumanlar, tid, hd=False):
 
     gez(veri)
 
-    musteri = _musteri_bul(veri)
-    lisans = _lisans_adresi(argumanlar, tid, musteri, hd)
-
     return {
         "mpd": mpd,
-        "lisans": lisans,
+        "lisans": "",
         "pssh": "",
         "sesler": sesler,
         "altyazilar": altyazilar,
-        "musteri": musteri,
+        "musteri": _musteri_bul(veri),
+        "baslik": tid,
+        "hd": hd,
     }
 
 
@@ -835,12 +805,11 @@ def _init_adresi(metin, taban):
 
 
 def _pssh_kur(kid_hex, icerik):
-    # WidevinePsshData alanları: 2 = key_id, 3 = provider, 4 = content_id
-    # Alan numaraları yanlış yazılırsa pssh ayrışır ama key_id boş kalır ve
-    # lisans sunucusu meydanı "Invalid" diye reddeder.
+    # WidevinePsshData alanları: 1 = algorithm, 2 = key_id, 3 = provider, 4 = content_id
+    # Alan numaraları kayarsa pssh ayrışır ama key_id boş kalır ve sunucu 400 verir.
     kid = bytes.fromhex(kid_hex)
     ic = hashlib.sha1((icerik or kid_hex).encode()).digest()[:16]
-    veri = b"\x12\x10" + kid + b"\x1a\x06amazon" + b"\x22\x10" + ic
+    veri = b"\x08\x01" + b"\x12\x10" + kid + b"\x1a\x06amazon" + b"\x22\x10" + ic
     boy = 4 + 4 + 16 + 4 + len(veri)
     kutu = (
         boy.to_bytes(4, "big") + b"pssh" + b"\x00\x00\x00\x00"
@@ -849,9 +818,19 @@ def _pssh_kur(kid_hex, icerik):
     return base64.b64encode(kutu).decode()
 
 
-def _pssh_anahtar_sayisi(pssh_degeri, PSSH):
+def _pssh_anahtar_sayisi(pssh_degeri):
+    # pywidevine'ın alan adına bağlı kalmadan doğrudan protokolü oku
     try:
-        return len(PSSH(pssh_degeri).key_ids)
+        from pywidevine.license_protocol_pb2 import WidevinePsshData
+        ham = base64.b64decode(pssh_degeri)
+        if len(ham) < 32:
+            return 0
+        veri = ham[32:]
+        if not veri:
+            return 0
+        pssh_veri = WidevinePsshData()
+        pssh_veri.ParseFromString(veri)
+        return len(pssh_veri.key_id)
     except Exception:
         return 0
 
@@ -904,8 +883,7 @@ def kaynak_coz(argumanlar, kimlik, tur="", hd=False):
 
         sonuc["pssh"], sonuc["pssh_kaynak"] = _pssh_bul(metin, sonuc["mpd"], argumanlar, kidler, tid)
         sonuc["kidler"] = ",".join(kidler)
-        sonuc["hd"] = hd_dene
-        sonuc["baslik"] = tid
+        sonuc["lisans"] = _lisans_adresleri(argumanlar, tid, sonuc["musteri"], hd_dene)[0][1]
 
         if not sonuc["pssh"]:
             denemeler.append("PSSH bulunamadı")
@@ -948,6 +926,8 @@ def _cihaz_yukle(yol):
 
         kimlik = ClientIdentification()
         kimlik.ParseFromString(cihaz.client_id)
+        gunluk["client_id"] = len(cihaz.client_id)
+        gunluk["sertifika"] = len(bytes(kimlik.token.certificate or b""))
         for kayit in kimlik.client_info:
             gunluk[kayit.name] = kayit.value
 
@@ -980,7 +960,7 @@ def _cihaz_yukle(yol):
 
 
 def _genel_modul(cihaz):
-    # client_id token'ındaki açık anahtarın modülüsü, biçim ne olursa olsun
+    # client_id token'ındaki açık anahtarın modülüsü
     try:
         from pywidevine.license_protocol_pb2 import (
             ClientIdentification, DeviceCertificate, RSAPublicKey, SignedMessage,
@@ -991,19 +971,11 @@ def _genel_modul(cihaz):
     try:
         kimlik = ClientIdentification()
         kimlik.ParseFromString(cihaz.client_id)
-        ham = bytes(kimlik.token.certificate)
+        ham = bytes(kimlik.token.certificate or b"")
     except Exception:
         return b""
     if not ham:
         return b""
-
-    try:
-        anahtar = RSAPublicKey()
-        anahtar.ParseFromString(ham)
-        if anahtar.public_key:
-            return bytes(anahtar.public_key)
-    except Exception:
-        pass
 
     try:
         mesaj = SignedMessage()
@@ -1012,6 +984,14 @@ def _genel_modul(cihaz):
         sertifika.ParseFromString(mesaj.msg)
         if sertifika.public_key.public_key:
             return bytes(sertifika.public_key.public_key)
+    except Exception:
+        pass
+
+    try:
+        anahtar = RSAPublicKey()
+        anahtar.ParseFromString(ham)
+        if anahtar.public_key:
+            return bytes(anahtar.public_key)
     except Exception:
         pass
 
@@ -1097,12 +1077,7 @@ def _cdm_saglik(yazici, argumanlar):
 
     kid = "".join(random.choice("0123456789abcdef") for _ in range(32))
     pssh = _pssh_kur(kid, "vdp-saglik")
-
-    anahtar_sayisi = 0
-    try:
-        anahtar_sayisi = len(PSSH(pssh).key_ids)
-    except Exception as hata:
-        gunluk["pssh_hatasi"] = str(hata)
+    anahtar_sayisi = _pssh_anahtar_sayisi(pssh)
 
     duz = None
     gizli = None
@@ -1240,7 +1215,54 @@ def _lisans_coz(yanit):
     return ham, ""
 
 
-def _lisans_istek(argumanlar, adres, meydan, meydan_b64, tid):
+def _lisans_parametreleri(argumanlar, tid, musteri, hd, kaynak, gasc, os_adi):
+    params = [
+        ("asin", tid),
+        ("consumptionType", "Streaming"),
+        ("desiredResources", kaynak),
+        ("deviceTypeID", CIHAZ_TURU),
+        ("deviceID", cihaz_kimlik(argumanlar)),
+        ("firmware", "1"),
+        ("gascEnabled", "true" if gasc else "false"),
+        ("marketplaceID", PAZAR),
+        ("resourceUsage", "ImmediateConsumption"),
+        ("videoMaterialType", "Feature"),
+        ("operatingSystemName", os_adi),
+        ("operatingSystemVersion", "10.0" if os_adi == "Windows" else "unknown"),
+        ("deviceDrmOverride", "CENC"),
+        ("deviceStreamingTechnologyOverride", "DASH"),
+        ("deviceVideoQualityOverride", "HD" if hd else "SD"),
+        ("deviceHdrFormatsOverride", "None"),
+        ("uxLocale", UX),
+        ("titleId", tid),
+    ]
+    if musteri:
+        params.append(("customerID", musteri))
+    return params
+
+
+def _lisans_adresleri(argumanlar, tid, musteri, hd):
+    # Gerçek istemcilerin kullandığı uçlar, en olasıdan başlar.
+    # cdp ucu eski ama yakalanmış isteklerde çalışıyor; ilk sırada o var.
+    konak = _calisan_atv or ATV[0]
+    plan = [
+        ("cdp-wv", "/cdp/catalog/GetPlaybackResources", "Widevine2License", False, "Linux"),
+        ("drm-wv", "/playback/drm/GetWidevineLicense", "Widevine2License", True, "Windows"),
+        ("drm-vod", "/playback/drm-vod/GetWidevineLicense", "Widevine2License", True, "Windows"),
+        ("drm-pr", "/playback/drm/GetWidevineLicense", "PlayReadyLicense", True, "Windows"),
+        ("cdp-gasc", "/cdp/catalog/GetPlaybackResources", "Widevine2License", True, "Windows"),
+    ]
+    sonuc = []
+    for etiket, yol, kaynak, gasc, os_adi in plan:
+        params = _lisans_parametreleri(argumanlar, tid, musteri, hd, kaynak, gasc, os_adi)
+        sonuc.append((etiket, "%s%s?%s" % (
+            konak, yol,
+            "&".join("%s=%s" % (a, quote(str(b), safe="")) for a, b in params),
+        )))
+    return sonuc
+
+
+def _lisans_istek(argumanlar, adresler, meydan, meydan_b64, tid):
     # Gerçek oynatıcının isteği: form gövdesi, müşteri kimliği URL'de
     temel = basliklar(argumanlar, json_istegi=True)
     temel["Accept"] = "application/json, text/plain, */*"
@@ -1248,24 +1270,11 @@ def _lisans_istek(argumanlar, adres, meydan, meydan_b64, tid):
     temel["Connection"] = "close"
     temel["Referer"] = "%s/detail/%s" % (WEB, tid)
 
-    konak = adres.split("/")[2]
-    adresler = []
-    for yedek in [konak] + [k.split("//")[1] for k in ATV]:
-        temel_adres = adres.replace(konak, yedek, 1)
-        adresler.append(temel_adres)
-        if "/playback/drm/" in temel_adres:
-            adresler.append(
-                temel_adres.replace("/playback/drm/", "/playback/drm-vod/").replace(
-                    "desiredResources=PlayReadyLicense", "desiredResources=Widevine2License"
-                )
-            )
-
     govdeler = [
         (
             "form",
             {
                 "widevine2Challenge": meydan_b64,
-                "playReadyChallenge": meydan_b64,
                 "includeHdcpTestKeyInLicense": "true",
             },
             "application/x-www-form-urlencoded",
@@ -1273,31 +1282,32 @@ def _lisans_istek(argumanlar, adres, meydan, meydan_b64, tid):
         ("ham", meydan, "application/octet-stream"),
     ]
 
-    son = "yanıt yok"
-    for adres_dene in adresler:
-        for etiket, govde, icerik in govdeler:
+    kayit = []
+    for etiket, adres in adresler:
+        for govde_adi, govde, icerik in govdeler:
+            if govde_adi == "ham" and etiket not in ("cdp-wv", "drm-wv"):
+                continue
             bas = dict(temel, **{"Content-Type": icerik})
             try:
-                yanit = requests.post(adres_dene, data=govde, headers=bas, timeout=ZAMAN_ASIMI)
+                yanit = requests.post(adres, data=govde, headers=bas, timeout=ZAMAN_ASIMI)
             except Exception as hata:
-                son = "%s: %s" % (etiket, hata.__class__.__name__)
+                kayit.append("%s/%s: ağ" % (etiket, govde_adi))
                 continue
             lisans, hata = _lisans_coz(yanit)
             if lisans:
                 return lisans
-            son = "%s: kod %s %s" % (etiket, yanit.status_code, hata)
-    raise RuntimeError(son)
+            kayit.append("%s/%s: %s %s" % (etiket, govde_adi, yanit.status_code, hata))
+    raise RuntimeError(" · ".join(kayit))
 
 
 def _lisans(yazici, argumanlar):
     pssh = argumanlar.get("pssh") or ""
-    adres = argumanlar.get("lisans") or ""
     cdm_yolu = argumanlar.get("cdm") or ""
     kimlik = argumanlar.get("kimlik") or ""
     pssh_kaynak = argumanlar.get("pssh_kaynak") or "?"
 
-    if not pssh or not adres or not cdm_yolu:
-        olay(yazici, "hata", mesaj="PSSH, lisans adresi ya da CDM yolu eksik")
+    if not pssh or not cdm_yolu:
+        olay(yazici, "hata", mesaj="PSSH ya da CDM yolu eksik")
         return
 
     try:
@@ -1308,22 +1318,26 @@ def _lisans(yazici, argumanlar):
         return
 
     # Eski hat bozuk PSSH üretiyordu; key_id yoksa KID'den yeniden kurulur
-    if _pssh_anahtar_sayisi(pssh, PSSH) == 0:
+    if _pssh_anahtar_sayisi(pssh) == 0:
         kidler = [k for k in (argumanlar.get("kidler") or "").split(",") if k]
         if kidler:
             pssh = _pssh_kur(kidler[0], argumanlar.get("baslik") or kimlik)
             pssh_kaynak = "kuruldu-yeniden"
 
-    def dene(pssh_deger, lisans_adresi, tid):
+    def dene(kaynak, tid):
+        adresler = _lisans_adresleri(
+            argumanlar, tid or kimlik, kaynak.get("musteri") or "", kaynak.get("hd")
+        )
         cihaz, _ = _cihaz_yukle(cdm_yolu)
         cdm = WidevineCdm.from_device(cihaz)
         oturum = cdm.open()
         try:
-            meydan = _meydan(cdm, oturum, pssh_deger, PSSH)
+            meydan = _meydan(cdm, oturum, kaynak["pssh"], PSSH)
             if not _meydan_gecerli(meydan):
                 raise RuntimeError("meydan bozuk")
             ham = _lisans_istek(
-                argumanlar, lisans_adresi, meydan, base64.b64encode(meydan).decode(), tid
+                argumanlar, adresler, meydan, base64.b64encode(meydan).decode(),
+                tid or kimlik,
             )
             cdm.parse_license(oturum, base64.b64encode(ham).decode())
             anahtarlar = []
@@ -1342,16 +1356,25 @@ def _lisans(yazici, argumanlar):
             except Exception:
                 pass
 
+    mevcut = {
+        "pssh": pssh,
+        "musteri": argumanlar.get("musteri") or "",
+        "hd": (argumanlar.get("hd") or "0") == "1",
+    }
+    kim = "pssh=%s(%d) · musteri=%s" % (
+        pssh_kaynak, len(pssh), "var" if mevcut["musteri"] else "yok"
+    )
+
     try:
-        anahtarlar = dene(pssh, adres, kimlik or "")
+        anahtarlar = dene(mevcut, argumanlar.get("baslik") or kimlik)
     except Exception as hata:
         anahtarlar = []
-        son = "pssh=%s · %s" % (pssh_kaynak, hata)
+        son = "%s · %s" % (kim, hata)
         # HD lisansı boş döndüyse SD'ye inilir
         if kimlik:
             try:
                 yeni = kaynak_coz(argumanlar, kimlik, "", False)
-                anahtarlar = dene(yeni["pssh"], yeni["lisans"], yeni.get("baslik") or kimlik)
+                anahtarlar = dene(yeni, yeni.get("baslik") or kimlik)
                 if anahtarlar:
                     olay(yazici, "bitti", veri={
                         "anahtarlar": anahtarlar,
