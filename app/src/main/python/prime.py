@@ -8,7 +8,7 @@ import json
 import random
 import re
 import time
-from urllib.parse import quote, urlsplit
+from urllib.parse import quote
 
 import requests
 
@@ -19,6 +19,7 @@ MASAUSTU_UA = (
 
 WEB = "https://www.primevideo.com"
 ATV = ["https://atv-ps-eu.primevideo.com", "https://atv-ps.primevideo.com"]
+TEST_LISANS = "https://proxy.uat.widevine.com/proxy?provider=widevine_test"
 
 PAZAR = "A3K6Y4MI8GDYMT"
 UX = "tr_TR"
@@ -857,16 +858,77 @@ def _kaynak(yazici, argumanlar):
     olay(yazici, "bitti", veri=veri)
 
 
+# ---- sertifika sağlığı ----
+
+def _cdm_saglik(yazici, argumanlar):
+    # Widevine'in test sunucusu; Amazon'a hiç bulaşmadan sertifikayı yoklar
+    cdm_yolu = argumanlar.get("cdm") or ""
+    if not cdm_yolu:
+        olay(yazici, "hata", mesaj="CDM yolu yok")
+        return
+
+    try:
+        from pywidevine.cdm import Cdm as WidevineCdm
+        from pywidevine.device import Device
+        from pywidevine.pssh import PSSH
+    except Exception as hata:
+        olay(yazici, "hata", mesaj="pywidevine yüklenemedi: %s" % hata)
+        return
+
+    kid = "".join(random.choice("0123456789abcdef") for _ in range(32))
+    pssh = _pssh_kur(kid, "vdp-saglik")
+
+    duzey = "bilinmiyor"
+    try:
+        cihaz = Device.load(cdm_yolu)
+        duzey = str(getattr(cihaz, "security_level", "") or "bilinmiyor")
+        cdm = WidevineCdm.from_device(cihaz)
+        oturum = cdm.open()
+        try:
+            meydan = cdm.get_license_challenge(oturum, PSSH(pssh))
+        finally:
+            try:
+                cdm.close(oturum)
+            except Exception:
+                pass
+    except Exception as hata:
+        olay(yazici, "hata", mesaj="Meydan üretilemedi: %s" % hata)
+        return
+
+    try:
+        yanit = requests.post(
+            TEST_LISANS,
+            data=meydan,
+            headers={"Content-Type": "application/octet-stream", "Accept": "*/*"},
+            timeout=ZAMAN_ASIMI,
+        )
+    except Exception as hata:
+        olay(yazici, "hata", mesaj="Test sunucusuna ulaşılamadı: %s" % hata)
+        return
+
+    olay(yazici, "bitti", veri={
+        "kod": yanit.status_code,
+        "boyut": len(yanit.content),
+        "duzey": duzey,
+        "metin": (yanit.text or "")[:200],
+    })
+
+
 # ---- lisans ----
 
 def _lisans_istek(argumanlar, adres, meydan, meydan_b64, tid):
-    # Gövde biçimi ve referer sırayla denenir; kopan bağlantıda aynı adım yinelenir
+    # Host, gövde biçimi ve referer sırayla denenir
     temel = basliklar(argumanlar, json_istegi=False)
     temel["Accept"] = "*/*"
     temel["Accept-Encoding"] = "identity"
     temel["Connection"] = "close"
 
     detay_referer = dict(temel, **{"Referer": "%s/detail/%s" % (WEB, tid)})
+
+    adresler = [adres]
+    for konak in ATV:
+        if konak not in adres:
+            adresler.append(adres.replace(adres.split("/")[2], konak.split("//")[1], 1))
 
     denemeler = [
         ("ham", dict(temel, **{"Content-Type": "application/octet-stream"}), meydan),
@@ -880,20 +942,22 @@ def _lisans_istek(argumanlar, adres, meydan, meydan_b64, tid):
     ]
 
     son = "yanıt yok"
-    for ad, bas, govde in denemeler:
-        for _ in range(2):
-            try:
-                yanit = requests.post(adres, data=govde, headers=bas, timeout=ZAMAN_ASIMI)
-            except Exception as hata:
-                son = "%s: %s" % (ad, hata.__class__.__name__)
-                time.sleep(1)
-                continue
-            if yanit.status_code == 200 and yanit.content:
-                return yanit.content
-            govde_metni = (yanit.text or "").strip().replace("\n", " ")[:200]
-            son = "%s: kod %s %s" % (ad, yanit.status_code, govde_metni)
-            if yanit.status_code in (400, 403):
-                break
+    for sira, adres_dene in enumerate(adresler):
+        for ad, bas, govde in denemeler:
+            etiket = "%s%s" % (ad if sira == 0 else "%d-%s" % (sira, ad), "")
+            for _ in range(2):
+                try:
+                    yanit = requests.post(adres_dene, data=govde, headers=bas, timeout=ZAMAN_ASIMI)
+                except Exception as hata:
+                    son = "%s: %s" % (etiket, hata.__class__.__name__)
+                    time.sleep(1)
+                    continue
+                if yanit.status_code == 200 and yanit.content:
+                    return yanit.content
+                govde_metni = (yanit.text or "").strip().replace("\n", " ")[:400]
+                son = "%s: kod %s %s" % (etiket, yanit.status_code, govde_metni)
+                if yanit.status_code in (400, 403):
+                    break
     raise RuntimeError(son)
 
 
@@ -960,7 +1024,7 @@ def _lisans(yazici, argumanlar):
                     })
                     return
             except Exception as hata2:
-                son = "%s · SD (pssh=%s): %s" % (son, yeni.get("pssh_kaynak") if 'yeni' in dir() else "?", hata2)
+                son = "%s · SD: %s" % (son, hata2)
         if not anahtarlar:
             olay(yazici, "hata", mesaj="Lisans çözülemedi: %s" % son)
             return
@@ -989,6 +1053,8 @@ def _calistir(yazici, bayrak, argumanlar_json):
         _detay(yazici, argumanlar)
     elif gorev == "kaynak":
         _kaynak(yazici, argumanlar)
+    elif gorev == "cdm_saglik":
+        _cdm_saglik(yazici, argumanlar)
     elif gorev == "lisans":
         _lisans(yazici, argumanlar)
     else:
