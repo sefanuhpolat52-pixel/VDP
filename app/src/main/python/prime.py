@@ -85,7 +85,6 @@ def cihaz_kimlik(argumanlar, uuid_kip=False):
             _cihaz_bellek = hashlib.sha224(("CustomerID" + ua).encode()).hexdigest()
         taban = _cihaz_bellek
     if uuid_kip:
-        # Tarayıcılar deviceID'yi UUID olarak gönderiyor
         return str(uuid.uuid5(uuid.NAMESPACE_URL, taban))
     return taban
 
@@ -907,6 +906,9 @@ def kaynak_coz(argumanlar, kimlik, tur="", hd=False):
 
         if not sonuc["musteri"]:
             sonuc["musteri"] = _musteri_getir(argumanlar, kimlik)
+        sonuc["lisans"] = _lisans_adresleri(
+            argumanlar, tid, sonuc["musteri"], hd_dene
+        )[0][1]
 
         if not sonuc["pssh"]:
             denemeler.append("PSSH bulunamadı")
@@ -1019,7 +1021,6 @@ def _anahtar_nesnesi(deger, derinlik=0):
 
 
 def _anahtar_uyumu(cihaz):
-    # Özel anahtarın modülüsü client_id'nin içinde geçiyor mu?
     try:
         adaylar = [getattr(cihaz, "private_key", None)]
         try:
@@ -1244,7 +1245,6 @@ def _lisans_coz(yanit):
 
 
 def _lisans_adresleri(argumanlar, tid, musteri, hd):
-    # Zarf yalnızca prs ucuna gider; drm uçlarında URL taşması yapıyor
     konak = _calisan_atv or ATV[0]
     ortak = [
         ("asin", tid),
