@@ -858,6 +858,30 @@ def _kaynak(yazici, argumanlar):
     olay(yazici, "bitti", veri=veri)
 
 
+# ---- meydan ----
+
+def _meydan(cdm, oturum, pssh_degeri, PSSH):
+    # Gizlilik modu VMP dosyası ister; blobda yoksa meydan bozuk çıkar
+    son = None
+    for gizli in (False, True):
+        try:
+            return cdm.get_license_challenge(oturum, PSSH(pssh_degeri), privacy_mode=gizli)
+        except TypeError:
+            return cdm.get_license_challenge(oturum, PSSH(pssh_degeri))
+        except Exception as hata:
+            son = hata
+    raise son
+
+
+def _meydan_gecerli(meydan):
+    try:
+        from pywidevine.license_protocol_pb2 import SignedMessage
+        SignedMessage.FromString(meydan)
+        return True
+    except Exception:
+        return False
+
+
 # ---- sertifika sağlığı ----
 
 def _cdm_saglik(yazici, argumanlar):
@@ -879,13 +903,15 @@ def _cdm_saglik(yazici, argumanlar):
     pssh = _pssh_kur(kid, "vdp-saglik")
 
     duzey = "bilinmiyor"
+    vmp = False
     try:
         cihaz = Device.load(cdm_yolu)
         duzey = str(getattr(cihaz, "security_level", "") or "bilinmiyor")
+        vmp = bool(getattr(cihaz, "vmp", None))
         cdm = WidevineCdm.from_device(cihaz)
         oturum = cdm.open()
         try:
-            meydan = cdm.get_license_challenge(oturum, PSSH(pssh))
+            meydan = _meydan(cdm, oturum, pssh, PSSH)
         finally:
             try:
                 cdm.close(oturum)
@@ -893,6 +919,14 @@ def _cdm_saglik(yazici, argumanlar):
                 pass
     except Exception as hata:
         olay(yazici, "hata", mesaj="Meydan üretilemedi: %s" % hata)
+        return
+
+    gecerli = _meydan_gecerli(meydan)
+    bilgi = "düzey %s, vmp %s, meydan %d bayt, ayrıştırma %s" % (
+        duzey, "var" if vmp else "yok", len(meydan), "ok" if gecerli else "bozuk"
+    )
+    if not gecerli:
+        olay(yazici, "hata", mesaj="Meydan bozuk: %s" % bilgi)
         return
 
     try:
@@ -903,13 +937,15 @@ def _cdm_saglik(yazici, argumanlar):
             timeout=ZAMAN_ASIMI,
         )
     except Exception as hata:
-        olay(yazici, "hata", mesaj="Test sunucusuna ulaşılamadı: %s" % hata)
+        olay(yazici, "hata", mesaj="Test sunucusuna ulaşılamadı: %s · %s" % (hata, bilgi))
         return
 
     olay(yazici, "bitti", veri={
         "kod": yanit.status_code,
         "boyut": len(yanit.content),
         "duzey": duzey,
+        "vmp": vmp,
+        "gecerli": gecerli,
         "metin": (yanit.text or "")[:200],
     })
 
@@ -944,7 +980,7 @@ def _lisans_istek(argumanlar, adres, meydan, meydan_b64, tid):
     son = "yanıt yok"
     for sira, adres_dene in enumerate(adresler):
         for ad, bas, govde in denemeler:
-            etiket = "%s%s" % (ad if sira == 0 else "%d-%s" % (sira, ad), "")
+            etiket = ad if sira == 0 else "%d-%s" % (sira, ad)
             for _ in range(2):
                 try:
                     yanit = requests.post(adres_dene, data=govde, headers=bas, timeout=ZAMAN_ASIMI)
@@ -985,7 +1021,9 @@ def _lisans(yazici, argumanlar):
         cdm = WidevineCdm.from_device(cihaz)
         oturum = cdm.open()
         try:
-            meydan = cdm.get_license_challenge(oturum, PSSH(pssh_deger))
+            meydan = _meydan(cdm, oturum, pssh_deger, PSSH)
+            if not _meydan_gecerli(meydan):
+                raise RuntimeError("meydan bozuk")
             ham = _lisans_istek(
                 argumanlar, lisans_adresi, meydan, base64.b64encode(meydan).decode(), tid
             )
