@@ -903,6 +903,7 @@ def kaynak_coz(argumanlar, kimlik, tur="", hd=False):
         sonuc["pssh"], sonuc["pssh_kaynak"] = _pssh_bul(metin, sonuc["mpd"], argumanlar, kidler, tid)
         sonuc["kidler"] = ",".join(kidler)
         sonuc["zarf"] = zarf
+        sonuc["tur"] = tur
 
         if not sonuc["musteri"]:
             sonuc["musteri"] = _musteri_getir(argumanlar, kimlik)
@@ -1052,19 +1053,17 @@ def _sertifika_ayarla(cdm, oturum):
     return False
 
 
-def _meydan(cdm, oturum, pssh_degeri, PSSH):
-    son = None
-    if _sertifika_ayarla(cdm, oturum):
+def _meydan(cdm, oturum, pssh_degeri, PSSH, gizli=True):
+    # Sertifika yolu patlarsa sessizce düz meydana düşer
+    if gizli and _sertifika_ayarla(cdm, oturum):
         try:
             return cdm.get_license_challenge(oturum, PSSH(pssh_degeri), privacy_mode=True)
-        except Exception as hata:
-            son = hata
+        except Exception:
+            pass
     try:
         return cdm.get_license_challenge(oturum, PSSH(pssh_degeri), privacy_mode=False)
     except TypeError:
         return cdm.get_license_challenge(oturum, PSSH(pssh_degeri))
-    except Exception as hata:
-        raise son or hata
 
 
 def _meydan_gecerli(meydan):
@@ -1244,19 +1243,35 @@ def _lisans_coz(yanit):
     return ham, ""
 
 
+def _malzeme_turu(argumanlar):
+    tur = (argumanlar.get("tur") or "").lower()
+    if "trailer" in tur or "fragman" in tur:
+        return "Trailer"
+    if "episode" in tur or "bolum" in tur or "bölüm" in tur:
+        return "Episode"
+    return "Feature"
+
+
 def _lisans_adresleri(argumanlar, tid, musteri, hd):
-    konak = _calisan_atv or ATV[0]
-    ortak = [
+    # Çalışan yol cdp/catalog + Widevine2License; zarf istemez, meydan form gövdesinde gider
+    taban = [
         ("asin", tid),
         ("consumptionType", "Streaming"),
-        ("desiredResources", "Widevine2License"),
         ("deviceTypeID", CIHAZ_TURU),
         ("firmware", "1"),
+        ("format", "json"),
+        ("version", "1"),
         ("marketplaceID", PAZAR),
         ("resourceUsage", "ImmediateConsumption"),
-        ("videoMaterialType", "Feature"),
         ("deviceDrmOverride", "CENC"),
         ("deviceStreamingTechnologyOverride", "DASH"),
+        ("deviceProtocolOverride", "Https"),
+        ("deviceBitrateAdaptationsOverride", "CVBR,CBR"),
+        ("supportedDRMKeyScheme", "DUAL_KEY"),
+        ("subtitleFormat", "TTMLv2"),
+        ("languageFeature", "MLFv2"),
+        ("audioTrackId", "all"),
+        ("videoMaterialType", _malzeme_turu(argumanlar)),
         ("deviceVideoQualityOverride", "HD" if hd else "SD"),
         ("deviceHdrFormatsOverride", "None"),
         ("uxLocale", UX),
@@ -1265,32 +1280,45 @@ def _lisans_adresleri(argumanlar, tid, musteri, hd):
         ("operatingSystemVersion", "10.0"),
     ]
     if musteri:
-        ortak.append(("customerID", musteri))
+        taban.append(("customerID", musteri))
 
-    def kur(yol, ek, uuid_kip):
-        params = list(ortak) + list(ek)
+    def kur(yol, ek, uuid_kip, kaynak):
+        params = list(taban) + list(ek)
         params.append(("deviceID", cihaz_kimlik(argumanlar, uuid_kip)))
+        konak = kaynak or _calisan_atv or ATV[0]
         return "%s%s?%s" % (
             konak, yol,
             "&".join("%s=%s" % (a, quote(str(b), safe="")) for a, b in params),
         )
 
-    plan = [
-        ("drm-wv", kur("/playback/drm/GetWidevineLicense", [], False), "form"),
-        ("drm-vod", kur("/playback/drm-vod/GetWidevineLicense", [], False), "form"),
-        ("drm-wv-uuid", kur("/playback/drm/GetWidevineLicense", [("gascEnabled", "false")], True), "form"),
-        ("drm-vod-uuid", kur("/playback/drm-vod/GetWidevineLicense", [("gascEnabled", "false")], True), "form"),
-        ("prs-wv", kur(
+    wv = [("desiredResources", "Widevine2License")]
+
+    plan = []
+    # 1) Toplulukta çalışan yol, bilinen konaklar sırayla
+    for konak in ([_calisan_atv] if _calisan_atv else []) + ATV:
+        plan.append((
+            "cdp",
+            kur("/cdp/catalog/GetPlaybackResources", wv + [("gascEnabled", "true")], False, konak),
+            "form",
+        ))
+    plan.append((
+        "cdp-uuid",
+        kur("/cdp/catalog/GetPlaybackResources", wv + [("gascEnabled", "false")], True, ""),
+        "form",
+    ))
+    # 2) Yeni oynatıcı yolu, zarf ile
+    plan.append((
+        "prs-wv",
+        kur(
             "/playback/prs/GetVodPlaybackResources",
-            [("gascEnabled", "true"), ("playbackEnvelope", "__ZARF__")],
-            False,
-        ), "form"),
-        ("prs-wv-ham", kur(
-            "/playback/prs/GetVodPlaybackResources",
-            [("gascEnabled", "true"), ("playbackEnvelope", "__ZARF__")],
-            False,
-        ), "ham"),
-    ]
+            wv + [("gascEnabled", "true"), ("playbackEnvelope", "__ZARF__")],
+            False, "",
+        ),
+        "form",
+    ))
+    # 3) Eski drm uçları, son çare
+    plan.append(("drm-wv", kur("/playback/drm/GetWidevineLicense", [], False, ""), "form"))
+    plan.append(("drm-vod", kur("/playback/drm-vod/GetWidevineLicense", [], False, ""), "form"))
     return plan
 
 
@@ -1364,7 +1392,7 @@ def _lisans(yazici, argumanlar):
     kayit = []
     anahtarlar = []
 
-    def dene(kaynak, tid, kip, onek):
+    def dene(kaynak, tid, kip, onek, gizli):
         adresler = _lisans_adresleri(
             argumanlar, tid or kimlik, kaynak.get("musteri") or "", kaynak.get("hd")
         )
@@ -1372,7 +1400,7 @@ def _lisans(yazici, argumanlar):
         cdm = WidevineCdm.from_device(cihaz)
         oturum = cdm.open()
         try:
-            meydan = _meydan(cdm, oturum, kaynak["pssh"], PSSH)
+            meydan = _meydan(cdm, oturum, kaynak["pssh"], PSSH, gizli)
             if not _meydan_gecerli(meydan):
                 kayit.append("%s: meydan bozuk" % onek)
                 return []
@@ -1410,16 +1438,25 @@ def _lisans(yazici, argumanlar):
         {True: "evet", False: "HAYIR", None: "bilinmiyor"}[uyum],
     )
 
+    # Kip ve gizlilik ikilileri sırayla; biri tutmazsa ötekine geçilir
     for kip in ("chrome", "ham"):
-        anahtarlar = dene(mevcut, argumanlar.get("baslik") or kimlik, kip, kip)
+        for gizli in (True, False):
+            onek = "%s/%s" % (kip, "gizli" if gizli else "duz")
+            anahtarlar = dene(mevcut, argumanlar.get("baslik") or kimlik, kip, onek, gizli)
+            if anahtarlar:
+                break
         if anahtarlar:
             break
 
     if not anahtarlar and kimlik:
         try:
-            yeni = kaynak_coz(argumanlar, kimlik, "", False)
+            yeni = kaynak_coz(argumanlar, kimlik, argumanlar.get("tur") or "", False)
             for kip in ("chrome", "ham"):
-                anahtarlar = dene(yeni, yeni.get("baslik") or kimlik, kip, "SD-" + kip)
+                for gizli in (True, False):
+                    onek = "SD-%s/%s" % (kip, "gizli" if gizli else "duz")
+                    anahtarlar = dene(yeni, yeni.get("baslik") or kimlik, kip, onek, gizli)
+                    if anahtarlar:
+                        break
                 if anahtarlar:
                     break
         except Exception as hata2:
@@ -1452,7 +1489,7 @@ def _calistir(yazici, bayrak, argumanlar_json):
     elif gorev == "detay":
         _detay(yazici, argumanlar)
     elif gorev == "kaynak":
-        _kaynak(yazici, argumanlar)
+        _kaynak(yazici, bayrak, argumanlar)
     elif gorev == "cdm_saglik":
         _cdm_saglik(yazici, argumanlar)
     elif gorev == "lisans":
