@@ -8,6 +8,7 @@ import json
 import random
 import re
 import time
+import uuid
 from urllib.parse import quote
 
 import requests
@@ -34,7 +35,6 @@ _musteri_bellek = ""
 
 WIDEVINE_SISTEM = bytes.fromhex("edef8ba979d64acea3c827dcd51d21ed")
 
-# Amazon'un prod Widevine servis sertifikası (provider: amazon.com-prod)
 AMAZON_SERTIFIKA = (
     "CAUSwgUKvAIIAxIQCuQRtZRasVgFt7DIvVtVHBi17OSpBSKOAjCCAQoCggEBAKU2UrYVOSDlcXajWhpEgGhqGraJtFdUPgu6plJGy9ViaRn5mhyXON5PXm"
     "w1krQdi0SLxf00FfIgnYFLpDfvNeItGn9rcx0RNPwP39PW7aW0Fbqi6VCaKWlR24kRpd7NQ4woyMXr7xlBWPwPNxK4xmR/6UuvKyYWEkroyeIjWHAqgCjC"
@@ -74,19 +74,20 @@ def _harita(argumanlar):
     return sonuc
 
 
-def cihaz_kimlik(argumanlar):
+def cihaz_kimlik(argumanlar, uuid_kip=False):
     global _cihaz_bellek
     verilen = (argumanlar.get("cihaz") or "").strip()
-    if len(verilen) >= 20:
-        return verilen
     harita = _harita(argumanlar)
-    deger = harita.get("device-id") or harita.get("deviceId") or ""
-    if len(deger) >= 20:
-        return deger
-    if not _cihaz_bellek:
-        ua = argumanlar.get("ua") or MASAUSTU_UA
-        _cihaz_bellek = hashlib.sha224(("CustomerID" + ua).encode()).hexdigest()
-    return _cihaz_bellek
+    taban = verilen or harita.get("device-id") or harita.get("deviceId") or ""
+    if not taban:
+        if not _cihaz_bellek:
+            ua = argumanlar.get("ua") or MASAUSTU_UA
+            _cihaz_bellek = hashlib.sha224(("CustomerID" + ua).encode()).hexdigest()
+        taban = _cihaz_bellek
+    if uuid_kip:
+        # Tarayıcılar deviceID'yi UUID olarak gönderiyor
+        return str(uuid.uuid5(uuid.NAMESPACE_URL, taban))
+    return taban
 
 
 def giris_var(argumanlar):
@@ -906,7 +907,6 @@ def kaynak_coz(argumanlar, kimlik, tur="", hd=False):
 
         if not sonuc["musteri"]:
             sonuc["musteri"] = _musteri_getir(argumanlar, kimlik)
-        sonuc["lisans"] = _lisans_adresleri(argumanlar, tid, sonuc["musteri"], hd_dene, zarf)[0][1]
 
         if not sonuc["pssh"]:
             denemeler.append("PSSH bulunamadı")
@@ -938,8 +938,6 @@ def _kaynak(yazici, argumanlar):
 # ---- CDM ----
 
 def _cihaz_yukle(yol, kip="chrome"):
-    # kip: chrome = Chrome kimliği ve VMP'siz, chrome-vmp = VMP korunur,
-    # ham = blob olduğu gibi
     from pywidevine.device import Device
 
     cihaz = Device.load(yol)
@@ -977,7 +975,6 @@ def _cihaz_yukle(yol, kip="chrome"):
                 mevcut.value = deger
                 degisti = True
 
-        # Chrome kimliğinde VMP bulunmaz; Android VMP'si tutarsızlık yaratır
         if kip == "chrome":
             if bytes(kimlik.vmp_data or b""):
                 kimlik.vmp_data = b""
@@ -995,37 +992,48 @@ def _cihaz_yukle(yol, kip="chrome"):
     return cihaz, gunluk
 
 
-def _ozel_anahtar(cihaz):
-    anahtar = getattr(cihaz, "private_key", None)
-    if isinstance(anahtar, (bytes, str)):
+def _anahtar_nesnesi(deger, derinlik=0):
+    if deger is None or derinlik > 2:
+        return None
+    if isinstance(deger, (bytes, str)):
         try:
             from cryptography.hazmat.primitives import serialization
-            ham = anahtar.encode() if isinstance(anahtar, str) else anahtar
-            return serialization.load_pem_private_key(ham, None)
-        except Exception:
+            ham = deger.encode() if isinstance(deger, str) else deger
             try:
-                from cryptography.hazmat.primitives import serialization
-                ham = anahtar.encode() if isinstance(anahtar, str) else anahtar
-                return serialization.load_der_private_key(ham, None)
+                return serialization.load_pem_private_key(ham, None)
             except Exception:
-                return None
-    for _ in range(3):
-        if anahtar is None:
+                return serialization.load_der_private_key(ham, None)
+        except Exception:
             return None
-        if hasattr(anahtar, "public_key"):
-            return anahtar
-        anahtar = getattr(anahtar, "private_key", None)
+    if hasattr(deger, "public_key"):
+        return deger
+    try:
+        alanlar = list(vars(deger).values())
+    except Exception:
+        alanlar = []
+    for alt in alanlar:
+        bulunan = _anahtar_nesnesi(alt, derinlik + 1)
+        if bulunan is not None:
+            return bulunan
     return None
 
 
 def _anahtar_uyumu(cihaz):
+    # Özel anahtarın modülüsü client_id'nin içinde geçiyor mu?
     try:
-        anahtar = _ozel_anahtar(cihaz)
-        if anahtar is None:
-            return None
-        n = anahtar.public_key().public_numbers().n
-        ham = n.to_bytes((n.bit_length() + 7) // 8, "big")
-        return ham in bytes(cihaz.client_id)
+        adaylar = [getattr(cihaz, "private_key", None)]
+        try:
+            adaylar.extend(list(vars(cihaz).values()))
+        except Exception:
+            pass
+        for aday in adaylar:
+            anahtar = _anahtar_nesnesi(aday)
+            if anahtar is None:
+                continue
+            n = anahtar.public_key().public_numbers().n
+            ham = n.to_bytes((n.bit_length() + 7) // 8, "big")
+            return ham in bytes(cihaz.client_id)
+        return None
     except Exception:
         return None
 
@@ -1235,15 +1243,15 @@ def _lisans_coz(yanit):
     return ham, ""
 
 
-def _lisans_parametreleri(argumanlar, tid, musteri, hd, kaynak, gasc, os_adi, baslik_dahil, zarf):
-    params = [
+def _lisans_adresleri(argumanlar, tid, musteri, hd):
+    # Zarf yalnızca prs ucuna gider; drm uçlarında URL taşması yapıyor
+    konak = _calisan_atv or ATV[0]
+    ortak = [
         ("asin", tid),
         ("consumptionType", "Streaming"),
-        ("desiredResources", kaynak),
+        ("desiredResources", "Widevine2License"),
         ("deviceTypeID", CIHAZ_TURU),
-        ("deviceID", cihaz_kimlik(argumanlar)),
         ("firmware", "1"),
-        ("gascEnabled", "true" if gasc else "false"),
         ("marketplaceID", PAZAR),
         ("resourceUsage", "ImmediateConsumption"),
         ("videoMaterialType", "Feature"),
@@ -1252,49 +1260,54 @@ def _lisans_parametreleri(argumanlar, tid, musteri, hd, kaynak, gasc, os_adi, ba
         ("deviceVideoQualityOverride", "HD" if hd else "SD"),
         ("deviceHdrFormatsOverride", "None"),
         ("uxLocale", UX),
-        ("operatingSystemName", os_adi),
+        ("titleId", tid),
+        ("operatingSystemName", "Windows"),
+        ("operatingSystemVersion", "10.0"),
     ]
-    if os_adi == "Windows":
-        params.append(("operatingSystemVersion", "10.0"))
-    if baslik_dahil:
-        params.append(("titleId", tid))
     if musteri:
-        params.append(("customerID", musteri))
-    if zarf:
-        params.append(("playbackEnvelope", zarf))
-    return params
+        ortak.append(("customerID", musteri))
 
-
-def _lisans_adresleri(argumanlar, tid, musteri, hd, zarf):
-    konak = _calisan_atv or ATV[0]
-    plan = [
-        ("drm-wv", "/playback/drm/GetWidevineLicense", "Widevine2License", True, "Windows", True),
-        ("drm-vod", "/playback/drm-vod/GetWidevineLicense", "Widevine2License", True, "Windows", True),
-        ("prs-wv", "/playback/prs/GetVodPlaybackResources", "Widevine2License", True, "Windows", True),
-    ]
-    sonuc = []
-    for etiket, yol, kaynak, gasc, os_adi, baslik in plan:
-        params = _lisans_parametreleri(
-            argumanlar, tid, musteri, hd, kaynak, gasc, os_adi, baslik, zarf
-        )
-        sonuc.append((etiket, "%s%s?%s" % (
+    def kur(yol, ek, uuid_kip):
+        params = list(ortak) + list(ek)
+        params.append(("deviceID", cihaz_kimlik(argumanlar, uuid_kip)))
+        return "%s%s?%s" % (
             konak, yol,
             "&".join("%s=%s" % (a, quote(str(b), safe="")) for a, b in params),
-        )))
-    return sonuc
+        )
+
+    plan = [
+        ("drm-wv", kur("/playback/drm/GetWidevineLicense", [], False), "form"),
+        ("drm-vod", kur("/playback/drm-vod/GetWidevineLicense", [], False), "form"),
+        ("drm-wv-uuid", kur("/playback/drm/GetWidevineLicense", [("gascEnabled", "false")], True), "form"),
+        ("drm-vod-uuid", kur("/playback/drm-vod/GetWidevineLicense", [("gascEnabled", "false")], True), "form"),
+        ("prs-wv", kur(
+            "/playback/prs/GetVodPlaybackResources",
+            [("gascEnabled", "true"), ("playbackEnvelope", "__ZARF__")],
+            False,
+        ), "form"),
+        ("prs-wv-ham", kur(
+            "/playback/prs/GetVodPlaybackResources",
+            [("gascEnabled", "true"), ("playbackEnvelope", "__ZARF__")],
+            False,
+        ), "ham"),
+    ]
+    return plan
 
 
-def _lisans_istek(argumanlar, adresler, meydan, meydan_b64, tid):
+def _lisans_istek(argumanlar, adresler, meydan, meydan_b64, tid, zarf, kayit):
     temel = basliklar(argumanlar, json_istegi=True)
     temel["Accept"] = "application/json, text/plain, */*"
     temel["Accept-Encoding"] = "identity"
-    temel["Connection"] = "close"
     temel["Referer"] = "%s/detail/%s" % (WEB, tid)
 
-    govde = {"widevine2Challenge": meydan_b64, "includeHdcpTestKeyInLicense": "true"}
-    kayit = []
-    for etiket, adres in adresler:
-        bas = dict(temel, **{"Content-Type": "application/x-www-form-urlencoded"})
+    for etiket, adres, kip in adresler:
+        adres = adres.replace("__ZARF__", quote(zarf, safe="") if zarf else "")
+        if kip == "form":
+            bas = dict(temel, **{"Content-Type": "application/x-www-form-urlencoded"})
+            govde = {"widevine2Challenge": meydan_b64, "includeHdcpTestKeyInLicense": "true"}
+        else:
+            bas = dict(temel, **{"Content-Type": "application/octet-stream"})
+            govde = meydan
         try:
             yanit = requests.post(adres, data=govde, headers=bas, timeout=ZAMAN_ASIMI)
         except Exception:
@@ -1304,7 +1317,7 @@ def _lisans_istek(argumanlar, adresler, meydan, meydan_b64, tid):
         if lisans:
             return lisans
         kayit.append("%s: %s %s" % (etiket, yanit.status_code, hata))
-    raise RuntimeError(" · ".join(kayit))
+    return None
 
 
 def _lisans(yazici, argumanlar):
@@ -1334,7 +1347,6 @@ def _lisans(yazici, argumanlar):
     if not musteri:
         musteri = _musteri_getir(argumanlar, kimlik)
 
-    # Kotlin zarfı taşımıyor; gerekiyorsa burada türetilir
     zarf = argumanlar.get("zarf") or ""
     if not zarf and kimlik:
         try:
@@ -1349,10 +1361,12 @@ def _lisans(yazici, argumanlar):
     except Exception:
         pass
 
-    def dene(kaynak, tid, kip):
+    kayit = []
+    anahtarlar = []
+
+    def dene(kaynak, tid, kip, onek):
         adresler = _lisans_adresleri(
-            argumanlar, tid or kimlik, kaynak.get("musteri") or "",
-            kaynak.get("hd"), kaynak.get("zarf") or "",
+            argumanlar, tid or kimlik, kaynak.get("musteri") or "", kaynak.get("hd")
         )
         cihaz, _ = _cihaz_yukle(cdm_yolu, kip)
         cdm = WidevineCdm.from_device(cihaz)
@@ -1360,22 +1374,25 @@ def _lisans(yazici, argumanlar):
         try:
             meydan = _meydan(cdm, oturum, kaynak["pssh"], PSSH)
             if not _meydan_gecerli(meydan):
-                raise RuntimeError("meydan bozuk")
+                kayit.append("%s: meydan bozuk" % onek)
+                return []
             ham = _lisans_istek(
                 argumanlar, adresler, meydan, base64.b64encode(meydan).decode(),
-                tid or kimlik,
+                tid or kimlik, kaynak.get("zarf") or "", kayit,
             )
+            if not ham:
+                return []
             cdm.parse_license(oturum, base64.b64encode(ham).decode())
-            anahtarlar = []
+            sonuc = []
             for anahtar in cdm.get_keys(oturum):
                 if anahtar.type == "SIGNING":
                     continue
-                anahtarlar.append({
+                sonuc.append({
                     "kid": anahtar.kid.hex,
                     "anahtar": anahtar.key.hex(),
                     "tur": anahtar.type,
                 })
-            return anahtarlar
+            return sonuc
         finally:
             try:
                 cdm.close(oturum)
@@ -1393,31 +1410,23 @@ def _lisans(yazici, argumanlar):
         {True: "evet", False: "HAYIR", None: "bilinmiyor"}[uyum],
     )
 
-    son = ""
-    anahtarlar = []
-    for kip in ("chrome", "chrome-vmp", "ham"):
-        try:
-            anahtarlar = dene(mevcut, argumanlar.get("baslik") or kimlik, kip)
-            if anahtarlar:
-                break
-        except Exception as hata:
-            son = "%s · %s: %s" % (kim, kip, hata)
+    for kip in ("chrome", "ham"):
+        anahtarlar = dene(mevcut, argumanlar.get("baslik") or kimlik, kip, kip)
+        if anahtarlar:
+            break
 
     if not anahtarlar and kimlik:
         try:
             yeni = kaynak_coz(argumanlar, kimlik, "", False)
-            for kip in ("chrome", "chrome-vmp"):
-                try:
-                    anahtarlar = dene(yeni, yeni.get("baslik") or kimlik, kip)
-                    if anahtarlar:
-                        break
-                except Exception as hata2:
-                    son = "%s · SD %s: %s" % (kim, kip, hata2)
+            for kip in ("chrome", "ham"):
+                anahtarlar = dene(yeni, yeni.get("baslik") or kimlik, kip, "SD-" + kip)
+                if anahtarlar:
+                    break
         except Exception as hata2:
-            son = "%s · SD: %s" % (son, hata2)
+            kayit.append("SD: %s" % hata2)
 
     if not anahtarlar:
-        olay(yazici, "hata", mesaj="Lisans çözülemedi: %s" % (son or kim))
+        olay(yazici, "hata", mesaj="Lisans çözülemedi: %s · %s" % (kim, " · ".join(kayit)))
         return
 
     olay(yazici, "bitti", veri={
