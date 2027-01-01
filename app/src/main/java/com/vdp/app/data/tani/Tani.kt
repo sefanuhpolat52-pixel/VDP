@@ -176,9 +176,10 @@ object Tani {
                 val kod = sonuc.json.optInt("kod", 0)
                 val boyut = sonuc.json.optInt("boyut", 0)
                 val duzey = sonuc.json.optString("duzey").ifBlank { "bilinmiyor" }
+                val vmp = if (sonuc.json.optBoolean("vmp", false)) "var" else "yok"
                 val metin = sonuc.json.optString("metin")
-                val ayrinti = "sertifika düzeyi $duzey, kod $kod, ${boyut} bayt yanıt" +
-                    if (metin.isBlank()) "" else " · ${metin.take(140)}"
+                val ayrinti = "düzey $duzey, vmp $vmp, kod $kod, $boyut bayt" +
+                    if (metin.isBlank()) "" else " · ${metin.take(120).replace("\n", " ")}"
                 if (kod == 200 && boyut > 0) {
                     TaniSonuc(TaniDurum.Gecti, "Sertifika sağlam", ayrinti)
                 } else if (kod == 0) {
